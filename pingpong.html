@@ -24,7 +24,7 @@
 <div id="info">Conectando...</div>
 <canvas id="c" width="840" height="470"></canvas>
 <div id="acciones"></div>
-<p style="font-size:12px;opacity:.7">Mueve la paleta con el ratón, el dedo o las flechas ◀ ▶. Haz clic para sacar. Gana quien llegue a 11 con 2 de ventaja.<br><b>Efecto:</b> mueve rápido la paleta justo al golpear y la pelota saldrá curvada.<br>En dobles, los compañeros se turnan para golpear.</p>
+<p style="font-size:12px;opacity:.7">Mueve la raqueta con el ratón o el dedo (flechas ◀ ▶ ▲ ▼). Haz clic para sacar. A 11 puntos con 2 de ventaja.<br><b>Potencia:</b> empuja la raqueta hacia adelante (hacia la red) al pegarle; mientras más rápido, más veloz sale.<br><b>Efecto:</b> muévela de lado al golpear. <b>Cuidado:</b> si la pelota sale por un costado, pierde el punto quien la envió.</p>
 <script>
 const W = 800, H = 430, M = 20, PALA = 84, R = 9, X = [34, W - 34];
 const MESAS = ["Phoenix", "Plaza"], PREFIJO = "pingpong", ABANDONO = 180000;
@@ -33,12 +33,14 @@ let mesa = casa, E = null, enLinea = false, bola = null, visto = -1, enviada = f
 const yo = {id: Math.random().toString(36).slice(2, 9), nombre: "Tú"};
 const palas = {}, locales = {};
 let velPala = 0, previaY = H / 2, giroBola = 0;
+const AVANCE = 150;                               // cuanto puede adelantarse la raqueta
+let miA = 0, previaA = 0, velFrente = 0, flechaA = 0, botA = 0;
 let miY = H / 2, botY = H / 2, botError = 0, flecha = 0, ultimoEnvio = 0, yEnviada = -99;
 const lienzo = document.getElementById("c"), g = lienzo.getContext("2d");
 const $ = id => document.getElementById(id);
 
 // ---------------------------------------------------------------- reglas
-const vacio = () => ({t: 0, num: 0, jugadores: [], marcador: [0, 0], fase: "espera", bola: null, golpes: [0, 0], saque: 0, mensaje: ""});
+const vacio = () => ({t: 0, num: 0, jugadores: [], marcador: [0, 0], fase: "espera", bola: null, golpes: [0, 0], peloteo: 0, saque: 0, mensaje: ""});
 const copia = e => JSON.parse(JSON.stringify(e));
 const equipo = i => i % 2;
 const miembros = (e, k) => e.jugadores.map((_, i) => i).filter(i => equipo(i) === k);
@@ -49,33 +51,46 @@ function nuevoPartido(e) {
 }
 function sacar(e) {
   const s = copia(e), k = s.saque, dir = k === 0 ? 1 : -1;
-  s.num++; s.fase = "juego"; s.mensaje = "";
-  s.bola = {x: X[k] + dir * 16, y: H / 2, vx: dir * 330, vy: (Math.random() - .5) * 260};
+  s.num++; s.fase = "juego"; s.mensaje = ""; s.peloteo = 0;
+  s.bola = {x: X[k] + dir * 16, y: H / 2, vx: dir * 330, vy: (Math.random() - .5) * 150};
   s.golpes[k]++;
   return s;
 }
-function golpe(e, b, k, y, vp = 0) {
+function golpe(e, b, k, y, vp = 0, vf = 0) {
   const s = copia(e), desvio = Math.max(-1, Math.min(1, (b.y - y) / (PALA / 2 + R)));
-  const v = Math.min(760, Math.hypot(b.vx, b.vy) * 1.06 + 8), ang = desvio * 1.0, dir = k === 0 ? 1 : -1;
-  s.num++; s.golpes[k]++;
-  const efecto = Math.max(-420, Math.min(420, vp * .75));       // mover la paleta al golpear da efecto
-  s.bola = {x: X[k] + dir * 14, y: b.y, vx: dir * Math.cos(ang) * v, vy: Math.sin(ang) * v - efecto * .35, s: efecto};
+  s.num++; s.golpes[k]++; s.peloteo = (e.peloteo || 0) + 1;
+  const base = Math.min(560, 340 + 16 * s.peloteo);
+  const fuerza = 1 + Math.max(-.25, Math.min(1.2, vf / 600));    // empujar la raqueta hacia adelante acelera en proporcion
+  const v = Math.min(1150, base * fuerza), ang = desvio * .55, dir = k === 0 ? 1 : -1;
+  const efecto = Math.max(-420, Math.min(420, vp * .75));        // moverla de lado al golpear da efecto
+  s.bola = {x: b.x + dir * 3, y: b.y, vx: dir * Math.cos(ang) * v, vy: Math.sin(ang) * v - efecto * .35, s: efecto, p: fuerza > 1.3};
   return s;
 }
-function punto(e, perdedor) {
+function apuntarBot(s, k) {                         // la PC apunta dentro de la mesa y a veces se equivoca
+  const b = s.bola, T = (X[1] - X[0]) / Math.abs(b.vx);
+  const destino = Math.random() < .07 ? (Math.random() < .5 ? -90 : H + 90) : 70 + Math.random() * (H - 140);
+  b.vy = (destino - b.y - .5 * b.s * T * T) / T;
+  return s;
+}
+function punto(e, perdedor, motivo) {
   const s = copia(e), g2 = 1 - perdedor;
   s.num++; s.marcador[g2]++; s.bola = null; s.saque = perdedor; s.fase = "saque";
-  s.mensaje = "Punto para " + nombres(s, g2);
+  s.mensaje = (motivo ? motivo + " " : "") + "Punto para " + nombres(s, g2);
   if (s.marcador[g2] >= 11 && s.marcador[g2] - s.marcador[perdedor] >= 2) { s.fase = "fin"; s.mensaje = "¡Ganó " + nombres(s, g2) + "!"; }
   return s;
 }
 function avanzar(b, dt) {
   b.vy += (b.s || 0) * dt;                                  // el efecto curva la trayectoria
   b.x += b.vx * dt; b.y += b.vy * dt;
-  if (b.y < R) { b.y = 2 * R - b.y; b.vy = Math.abs(b.vy) * .85; b.s = (b.s || 0) * .5; }
-  if (b.y > H - R) { b.y = 2 * (H - R) - b.y; b.vy = -Math.abs(b.vy) * .85; b.s = (b.s || 0) * .5; }
 }
-const llego = (b) => b.vx < 0 && b.x <= X[0] + 12 ? 0 : b.vx > 0 && b.x >= X[1] - 12 ? 1 : -1;
+const fuera = b => b.y < -R || b.y > H + R;                  // salio por un costado de la mesa
+const receptor = b => b.vx < 0 ? 0 : 1;
+const fondo = b => b.vx < 0 ? b.x - X[0] : X[1] - b.x;       // distancia que le falta para pasar al receptor
+function contacto(b, y, adel) {
+  const alineada = Math.abs(b.y - y) <= PALA / 2 + R, d = fondo(b);
+  if (alineada && d <= 12 + adel) return "golpe";
+  return d <= 12 ? "fallo" : null;
+}
 function salir(e, id) {
   const i = e.jugadores.findIndex(j => j.id === id);
   if (i < 0) return e;
@@ -136,35 +151,50 @@ function panel() {
 function intentarSaque() { if (E && E.fase === "saque" && activo(E, E.saque) === sentado()) guardar(sacar(E)); }
 const lado = () => E && sentado() >= 0 ? equipo(sentado()) : 0;          // desde que extremo miro la mesa
 function mover(ev) {
-  const r = lienzo.getBoundingClientRect(), px = (ev.clientX - r.left) * 840 / r.width;
-  const u = (px - 420) / (ANCHO * escala(X[0]));
+  const r = lienzo.getBoundingClientRect(), px = (ev.clientX - r.left) * 840 / r.width, py = (ev.clientY - r.top) * 470 / r.height;
+  const u = (px - 420) / (ANCHO * escala(X[0] + miA));
   miY = Math.max(PALA / 2, Math.min(H - PALA / 2, H / 2 + (lado() ? -u : u)));
+  miA = Math.max(0, Math.min(AVANCE, (440 - py) * .6));       // subir el raton empuja la raqueta hacia la red
 }
 lienzo.onpointermove = mover;
-lienzo.onpointerdown = ev => { mover(ev); previaY = miY; intentarSaque(); };
+lienzo.onpointerdown = ev => { mover(ev); previaY = miY; previaA = miA; intentarSaque(); };
 const FLECHAS = {ArrowLeft: -1, ArrowRight: 1};
-addEventListener("keydown", e => { if (FLECHAS[e.key]) { e.preventDefault(); flecha = FLECHAS[e.key] * (lado() ? -1 : 1); } if (e.key === " ") { e.preventDefault(); intentarSaque(); } });
-addEventListener("keyup", e => { if (FLECHAS[e.key]) flecha = 0; });
+const FRENTE = {ArrowUp: 1, ArrowDown: -1};
+addEventListener("keydown", e => { if (FRENTE[e.key]) { e.preventDefault(); flechaA = FRENTE[e.key]; }
+  if (FLECHAS[e.key]) { e.preventDefault(); flecha = FLECHAS[e.key] * (lado() ? -1 : 1); } if (e.key === " ") { e.preventDefault(); intentarSaque(); } });
+addEventListener("keyup", e => { if (FLECHAS[e.key]) flecha = 0; if (FRENTE[e.key]) flechaA = 0; });
 
+function remoto(i) { return enLinea ? +WA.state.loadVariable(mesa + "_p" + i) || H / 2 : H / 2; }
 function yDe(i) {
   const j = E.jugadores[i];
   if (!j) return H / 2;
   if (j.id === yo.id) return miY;
   if (j.bot && soyAnfitrion()) return botY;
-  const destino = enLinea ? +WA.state.loadVariable(mesa + "_p" + i) || H / 2 : H / 2;
+  const destino = remoto(i) % 1000;
   palas[i] = palas[i] === undefined ? destino : palas[i] + (destino - palas[i]) * .3;
   return palas[i];
 }
+function aDe(i) {                                   // cuanto esta adelantada la raqueta
+  const j = E.jugadores[i];
+  if (!j) return 0;
+  if (j.id === yo.id) return miA;
+  if (j.bot) return botA;
+  return Math.floor(remoto(i) / 1000);
+}
 function enviarPala(t) {
-  const i = sentado();
-  if (i < 0 || !enLinea || t - ultimoEnvio < 100 || Math.abs(miY - yEnviada) < 3) return;
-  ultimoEnvio = t; yEnviada = miY; WA.state.saveVariable(mesa + "_p" + i, Math.round(miY)).catch(console.error);
+  const i = sentado(), valor = Math.round(miY) + Math.round(miA) * 1000;
+  if (i < 0 || !enLinea || t - ultimoEnvio < 100 || Math.abs(valor - yEnviada) < 3) return;
+  ultimoEnvio = t; yEnviada = valor; WA.state.saveVariable(mesa + "_p" + i, valor).catch(console.error);
 }
 function logica(dt, t) {
   miY = Math.max(PALA / 2, Math.min(H - PALA / 2, miY + flecha * 460 * dt));
+  miA = Math.max(0, Math.min(AVANCE, miA + flechaA * 650 * dt));
   const objetivo = bola && bola.vx > 0 ? bola.y + botError : H / 2;
-  botY += Math.max(-320 * dt, Math.min(320 * dt, objetivo - botY));
-  velPala += ((miY - previaY) / Math.max(dt, .008) - velPala) * .35; previaY = miY;
+  botY += Math.max(-330 * dt, Math.min(330 * dt, objetivo - botY));
+  botA = Math.max(0, botA - 200 * dt);
+  const paso = Math.max(dt, .008);
+  velPala += ((miY - previaY) / paso - velPala) * .35; previaY = miY;
+  velFrente += ((miA - previaA) / paso - velFrente) * .35; previaA = miA;
   enviarPala(t);
   if (E.fase === "saque") {
     const i = activo(E, E.saque);
@@ -173,14 +203,20 @@ function logica(dt, t) {
   }
   if (!bola || enviada) return;
   avanzar(bola, dt);
-  const k = llego(bola);
-  if (k < 0) return;
-  const i = activo(E, k);
-  if (!controlo(i)) { bola.x = k ? X[1] - 12 : X[0] + 12; return; }   // espera la decision de quien golpea
-  const y = yDe(i);
+  const k = receptor(bola), i = activo(E, k);
+  if (i < 0) return;
+  if (!controlo(i)) {                                        // espera la decision del equipo que recibe
+    if (fondo(bola) < 12) bola.x = k ? X[1] - 12 : X[0] + 12;
+    return;
+  }
+  if (fuera(bola)) { enviada = true; guardar(punto(E, 1 - k, "¡Se fue fuera!")); return; }
+  const bot = !!E.jugadores[i].bot, toque = contacto(bola, yDe(i), bot ? 0 : miA);
+  if (!toque) return;
   enviada = true;
-  const vp = E.jugadores[i].bot ? (Math.random() - .5) * 420 : velPala;
-  guardar(Math.abs(bola.y - y) <= PALA / 2 + R ? golpe(E, bola, k, y, vp) : punto(E, k));
+  if (toque === "fallo") { guardar(punto(E, k)); return; }
+  if (!bot) { guardar(golpe(E, bola, k, yDe(i), velPala, velFrente)); return; }
+  botA = 70;
+  guardar(apuntarBot(golpe(E, bola, k, yDe(i), (Math.random() - .5) * 420, Math.random() * 300), k));
 }
 // camara detras de mi extremo de la mesa, en perspectiva
 const ANCHO = 1.45;
@@ -199,8 +235,8 @@ function altura(b) {                                // vuela, rebota en el lado 
 function paleta(k) {
   const i = activo(E, k);
   if (i < 0) return;
-  const [x, y, f] = punto3d(X[k], yDe(i), 38), r = PALA * ANCHO * f / 2;
-  const sombra = punto3d(X[k], yDe(i)); g.fillStyle = "#0005"; g.beginPath(); g.ellipse(sombra[0], sombra[1], r, r * .22, 0, 0, 7); g.fill();
+  const px = X[k] + (k ? -1 : 1) * aDe(i), [x, y, f] = punto3d(px, yDe(i), 38), r = PALA * ANCHO * f / 2;
+  const sombra = punto3d(px, yDe(i)); g.fillStyle = "#0005"; g.beginPath(); g.ellipse(sombra[0], sombra[1], r, r * .22, 0, 0, 7); g.fill();
   g.fillStyle = "#b98a55"; g.fillRect(x - 7 * f, y + r * .5, 14 * f, 40 * f);
   g.fillStyle = "#6b4a28"; g.beginPath(); g.ellipse(x, y, r + 3 * f, r * .72 + 3 * f, 0, 0, 7); g.fill();
   const l = g.createRadialGradient(x - r * .3, y - r * .3, 2, x, y, r);
@@ -236,6 +272,7 @@ function dibujar() {
     g.fillStyle = l; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
     giroBola += (b.s || 0) * .0009;
     g.strokeStyle = "#b8620e"; g.lineWidth = 2; g.beginPath(); g.ellipse(x, y, r * .85, r * .3, giroBola, 0, 7); g.stroke();
+    if (b.p) { g.fillStyle = "#ff7a3c"; g.font = "bold 18px system-ui"; g.fillText("¡REMATE!", 420, 112); }
     if (Math.abs(b.s || 0) > 120) { g.fillStyle = "#ffe066"; g.font = "bold 15px system-ui"; g.fillText("¡EFECTO " + ((b.s > 0) !== !!lado() ? "↷" : "↶") + "!", 420, 135); }
   };
   if (detras) { pintarBola(); pintarRed(); } else { pintarRed(); pintarBola(); }
@@ -261,10 +298,11 @@ if (location.search.includes("prueba")) {
       let b = {...e.bola};
       for (let s = 0; s < 100000; s++) {
         avanzar(b, 1 / 60);
-        const k = llego(b);
-        if (k < 0) continue;
+        const k = receptor(b);
+        if (fuera(b)) { e = punto(e, 1 - k); break; }
+        if (fondo(b) > 12) continue;
         if (Math.random() < .2) { e = punto(e, k); break; }
-        golpearon.add(activo(e, k)); e = golpe(e, b, k, b.y + (Math.random() - .5) * PALA); b = {...e.bola};
+        golpearon.add(activo(e, k)); e = apuntarBot(golpe(e, b, k, b.y + (Math.random() - .5) * PALA), k); b = {...e.bola};
       }
     }
     const [a, c] = e.marcador;
@@ -272,11 +310,22 @@ if (location.search.includes("prueba")) {
   }
   const e = vacio(); e.jugadores = [{...yo}, {id: "pc", nombre: "PC", bot: true}];
   poner(nuevoPartido(e)); E.marcador = [4, 3]; guardar(sacar(E));
-  const recta = {x: 100, y: 200, vx: 300, vy: 0}, curva = golpe(E, recta, 0, 200, 600).bola, sin = golpe(E, recta, 0, 200, 0).bola;
-  const c1 = {...curva}, c2 = {...sin}; for (let k = 0; k < 60; k++) { avanzar(c1, 1 / 60); avanzar(c2, 1 / 60); }
+  const recta = {x: 40, y: 200, vx: -300, vy: 0};
+  const rapidez = vf => { const q = golpe(E, recta, 0, 200, 0, vf).bola; return Math.round(Math.hypot(q.vx, q.vy)); };
+  const potencias = [rapidez(0), rapidez(300), rapidez(600)];
+  const c1 = {...golpe(E, recta, 0, 200, 600).bola}, c2 = {...golpe(E, recta, 0, 200, 0).bola};
+  for (let k = 0; k < 60; k++) { avanzar(c1, 1 / 60); avanzar(c2, 1 / 60); }
   const conEfecto = Math.abs(c1.y - c2.y) > 40;
+  // una pelota que sale por el costado le quita el punto a quien la envio (aqui, la izquierda)
+  poner({...E, num: E.num + 1, fase: "juego", marcador: [0, 0], bola: {x: 300, y: H - 5, vx: 300, vy: 400, s: 0}});
+  E.jugadores[1] = {id: "pc", nombre: "PC", bot: true};
+  for (let k = 0; k < 30 && E.fase === "juego"; k++) logica(1 / 60, k * 16);
+  const salio = E.marcador[1] === 1 && E.marcador[0] === 0;
+  // adelantar la raqueta alcanza la pelota antes y con mas fuerza
+  const swing = contacto({x: X[0] + 90, y: 200, vx: -300}, 200, 100) === "golpe" && contacto({x: X[0] + 90, y: 200, vx: -300}, 200, 0) === null;
+  poner(nuevoPartido(E)); E.marcador = [4, 3]; guardar(sacar(E)); miA = 40;
   for (let k = 0; k < 22; k++) avanzar(bola, 1 / 60);
-  document.title = "PRUEBA " + bien + "/40 efecto " + conEfecto;
+  document.title = "PRUEBA " + bien + "/40 efecto " + conEfecto + " fuera " + salio + " swing " + swing + " potencia " + potencias.join("<");
 } else {
   let origen = "https://play.workadventu.re";
   try { if (document.referrer) origen = new URL(document.referrer).origin; } catch {}
