@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Modo Impostor</title>
+<style>
+  body{margin:0;background:#12142af2;color:#fff;font:14px system-ui,sans-serif;text-align:center;padding:8px}
+  h1{margin:4px;font-size:18px;letter-spacing:3px;color:#ff5a67}
+  button{font:700 13px system-ui;border:0;border-radius:18px;padding:8px 13px;margin:3px;background:#fff;color:#141630;cursor:pointer}
+  button.rojo{background:#e2333f;color:#fff}
+  button.oro{background:#ffd35a}
+  .caja{background:#ffffff14;border-radius:12px;padding:8px;margin:7px 0}
+  .tarea{display:flex;justify-content:space-between;align-items:center;gap:6px;text-align:left;padding:3px 0}
+  .barra{height:12px;background:#0008;border-radius:8px;overflow:hidden}
+  .barra i{display:block;height:100%;background:#3ddc6a}
+  #mini{position:fixed;inset:0;background:#0b0c1af8;display:none;flex-direction:column;justify-content:center;align-items:center;padding:10px}
+  #mini button{min-width:54px;min-height:44px;font-size:16px}
+</style>
+</head>
+<body>
+<h1>MODO IMPOSTOR</h1>
+<div id="v">Conectando...</div>
+<div id="mini"></div>
+<script>
+const CUPOS = 10, MINIMO = 3, POR_PERSONA = 4, REUNION = 75000, ESPERA = 25000, CERCA = 85;
+const T = 32, px = (x, y) => ({x: Math.round(x * T), y: Math.round(y * T)});
+const LUGARES = [
+  ["Preparar café (cocina, Casa UGP)", px(37.5, 56.5)], ["Revisar la fuente (patio, Casa UGP)", px(22.5, 10.5)],
+  ["Limpiar la lápida (frente, Casa UGP)", px(18.5, 67.5)], ["Abrir regalos (árbol de Navidad)", px(64.5, 56.2)],
+  ["Revisar el panel (Phoenix)", px(101.5, 26.5)], ["Ordenar el billar (junto a Phoenix)", px(130.5, 35.8)],
+  ["Revisar el panel (Ex-Megacentro)", px(142.5, 82.5)], ["Escanear la nave (Zona Alien)", px(103.5, 112.5)],
+  ["Ordenar bolas (billar, Casa UGP)", px(52.5, 29.8)], ["Saludar a Axel (entrada, Casa UGP)", px(28.5, 65.8)]];
+const BOTON = px(88.5, 90.2), SILLA = i => px(84.5 + i, 89.4);
+
+// ---------------------------------------------------------------- reglas (sin dependencias, se pueden probar)
+const libre = () => ({fase: "libre", n: 0});
+const vivo = (P, tk) => !P.muertos.includes(tk);
+function repartir(P, J, azar = Math.random) {
+  const mezcla = l => l.map(v => [azar(), v]).sort((a, b) => a[0] - b[0]).map(v => v[1]);
+  const orden = mezcla(J.map(r => r.tk)), impostores = J.length >= 7 ? 2 : 1, roles = {}, tareas = {}, nombres = {};
+  orden.forEach((tk, i) => { roles[tk] = i < impostores ? "i" : "t"; tareas[tk] = mezcla(LUGARES.map((_, k) => k)).slice(0, POR_PERSONA); });
+  J.forEach(r => nombres[r.tk] = r.nombre);
+  return {fase: "juego", n: P.n + 1, roles, tareas, nombres, muertos: [], cuerpos: [], vistos: [], emergencias: [], progreso: 0, mensaje: "", reunion: null, ganador: null};
+}
+function arbitrar(previa, J, ahora) {                  // lo ejecuta solo el anfitrion
+  const P = JSON.parse(JSON.stringify(previa));
+  if (P.fase !== "juego" && P.fase !== "reunion") return null;
+  const presentes = new Set(J.map(r => r.tk)), todos = Object.keys(P.roles);
+  for (const tk of todos) if (!presentes.has(tk) && vivo(P, tk)) { P.muertos.push(tk); P.mensaje = P.nombres[tk] + " se desconectó"; }
+  if (P.fase === "juego") {
+    for (const r of J) {
+      const m = r.matar;
+      if (!m || m.n !== P.n || P.vistos.includes(m.id)) continue;
+      P.vistos.push(m.id);
+      if (P.roles[r.tk] === "i" && vivo(P, r.tk) && vivo(P, m.a) && P.roles[m.a] === "t") { P.muertos.push(m.a); P.cuerpos.push({tk: m.a, x: m.x, y: m.y}); }
+    }
+    for (const r of J) {
+      const q = r.pedir;
+      if (!q || q.n !== P.n || P.vistos.includes(q.id) || P.fase !== "juego") continue;
+      P.vistos.push(q.id);
+      if (!P.roles[r.tk] || !vivo(P, r.tk)) continue;
+      if (q.tipo === "emergencia") { if (P.emergencias.includes(r.tk)) continue; P.emergencias.push(r.tk); }
+      else if (!P.cuerpos.length) continue;
+      P.fase = "reunion"; P.cuerpos = [];
+      P.reunion = {id: q.id, fin: ahora + REUNION, titulo: r.nombre + (q.tipo === "emergencia" ? " convocó una reunión" : " reportó un cuerpo")};
+    }
+    const trip = J.filter(r => P.roles[r.tk] === "t");
+    P.progreso = trip.length ? Math.min(1, trip.reduce((s, r) => s + (r.n === P.n ? r.hechas : 0), 0) / (trip.length * POR_PERSONA)) : 0;
+  } else {
+    const vivos = todos.filter(tk => vivo(P, tk));
+    const votos = J.filter(r => vivos.includes(r.tk) && r.voto && r.votoEn === P.reunion.id);
+    if (votos.length >= vivos.length || ahora >= P.reunion.fin) {
+      const cuenta = {};
+      for (const r of votos) cuenta[r.voto] = (cuenta[r.voto] || 0) + 1;
+      const l = Object.entries(cuenta).sort((a, b) => b[1] - a[1]);
+      if (l.length && l[0][0] !== "nadie" && (!l[1] || l[1][1] < l[0][1])) {
+        const tk = l[0][0]; P.muertos.push(tk);
+        P.mensaje = P.nombres[tk] + " fue expulsado. " + (P.roles[tk] === "i" ? "Era impostor." : "No era impostor.");
+      } else P.mensaje = "Nadie fue expulsado.";
+      P.fase = "juego"; P.reunion = null;
+    }
+  }
+  const imp = todos.filter(tk => vivo(P, tk) && P.roles[tk] === "i").length, tri = todos.filter(tk => vivo(P, tk) && P.roles[tk] === "t").length;
+  if (imp === 0) P.ganador = "tripulantes";
+  else if (imp >= tri) P.ganador = "impostores";
+  else if (P.fase === "juego" && P.progreso >= 1) P.ganador = "tripulantes";
+  if (P.ganador) { P.fase = "fin"; P.reunion = null; P.cuerpos = []; }
+  return JSON.stringify(P) === JSON.stringify(previa) ? null : P;
+}
+
+// ---------------------------------------------------------------- cliente
+let P = libre(), tk = "yo", miSlot = -1, pos = {x: 0, y: 0}, api = null, base = "";
+const registros = Array.from({length: CUPOS}, () => ({r: null, visto: 0}));
+let mio = {hechas: 0, n: 0, listas: [], voto: null, votoEn: null, pedir: null, matar: null}, serie = 0, proximaMuerte = 0, reunionVista = null, rondaVista = 0, cuerposPintados = new Set(), htmlPrevio = "";
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const jugadores = () => registros.map((e, i) => e.r && (e.r.tk === tk || Date.now() - e.visto < 14000) ? {...e.r, slot: i} : null).filter(Boolean);
+const anfitrion = () => jugadores()[0]?.tk === tk;
+const enviar = () => { if (miSlot < 0) return; const r = {...mio, tk, nombre: api.player.name, pid: api.player.playerId, latido: Date.now()};
+  registros[miSlot] = {r, visto: Date.now()}; api.state.saveVariable("au_p" + miSlot, JSON.stringify(r)).catch(console.error); };
+const publicar = n => { P = n; api.state.saveVariable("au_partida", JSON.stringify(n)).catch(console.error); alCambiar(); };
+function unirse() {
+  if (miSlot >= 0) return true;
+  const ocupados = new Set(jugadores().map(r => r.slot));
+  for (let i = 0; i < CUPOS; i++) if (!ocupados.has(i)) { miSlot = i; enviar(); return true; }
+  return false;
+}
+function salirse() { if (miSlot < 0) return; api.state.saveVariable("au_p" + miSlot, "").catch(console.error); registros[miSlot] = {r: null, visto: 0}; miSlot = -1; }
+const participo = () => miSlot >= 0 && P.roles && P.roles[tk];
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+function flecha(a) {
+  const d = dist(pos, a);
+  if (d < CERCA) return "📍 aquí";
+  const k = Math.round(Math.atan2(a.y - pos.y, a.x - pos.x) / (Math.PI / 4));
+  return ["→", "↘", "↓", "↙", "←", "↖", "↑", "↗", "→"][(k + 8) % 8] + " " + Math.round(d / T) + " m";
+}
+function victima() {
+  let lista = [];
+  try { lista = [...api.players.list()]; } catch { return null; }
+  for (const r of jugadores()) {
+    if (r.tk === tk || P.roles[r.tk] !== "t" || !vivo(P, r.tk)) continue;
+    const o = lista.find(p => p.playerId === r.pid) || lista.find(p => p.name === r.nombre);
+    if (o && dist(pos, o.position) < CERCA) return {tk: r.tk, nombre: r.nombre, x: o.position.x, y: o.position.y};
+  }
+  return null;
+}
+function cuerpos() {
+  const deben = new Set(P.fase === "juego" ? P.cuerpos.map(c => c.tk) : []);
+  for (const k of cuerposPintados) if (!deben.has(k)) { api.room.website.delete("cuerpo-" + k); cuerposPintados.delete(k); }
+  if (P.fase !== "juego") return;
+  for (const c of P.cuerpos) if (!cuerposPintados.has(c.tk)) {
+    cuerposPintados.add(c.tk);
+    api.room.website.create({name: "cuerpo-" + c.tk, url: base + "cuerpo.html#" + encodeURIComponent(P.nombres[c.tk]), position: {x: c.x - 40, y: c.y - 34, width: 80, height: 60}, visible: true, origin: "map", scale: 1});
+  }
+}
+function alCambiar() {
+  if (P.fase === "juego" && P.n !== rondaVista) {
+    rondaVista = P.n; mio = {hechas: 0, n: P.n, listas: [], voto: null, votoEn: null, pedir: null, matar: null};
+    proximaMuerte = Date.now() + 15000; enviar();
+  }
+  if (P.fase === "reunion" && participo() && P.reunion.id !== reunionVista) {
+    reunionVista = P.reunion.id; cerrarMini(); proximaMuerte = Date.now() + REUNION + ESPERA;
+    const s = SILLA(miSlot); api.player.teleport(s.x, s.y);
+  }
+  cuerpos(); pintar();
+}
+function pintar() {
+  const J = jugadores(), yoV = participo() ? vivo(P, tk) : false;
+  let h = "";
+  const b = (a, t, c = "") => `<button class="${c}" data-a="${a}">${t}</button>`;
+  if (P.fase === "libre" || (P.fase !== "sala" && !J.some(r => P.roles?.[r.tk]))) h = `<p>Tripulantes contra impostores, usando todo el mapa. De ${MINIMO} a ${CUPOS} jugadores.</p>${b("crear", "Abrir partida", "oro")}`;
+  else if (P.fase === "sala") {
+    h = `<div class="caja"><b>Sala de espera (${J.length}/${CUPOS})</b><br>${J.map(r => esc(r.nombre)).join("<br>") || "nadie todavía"}</div>`;
+    if (miSlot < 0) h += b("unirse", "Unirme", "oro");
+    else { h += b("salir", "Salir"); h += anfitrion() ? (J.length >= MINIMO ? b("empezar", "Empezar partida", "rojo") : `<p>Faltan ${MINIMO - J.length} para empezar</p>`) : "<p>Esperando que el anfitrión empiece...</p>"; }
+  } else if (!participo()) h = "<p>Hay una partida en curso. Espera a la siguiente.</p>" + (P.fase === "fin" ? b("crear", "Abrir partida", "oro") : "");
+  else if (P.fase === "juego") {
+    const imp = P.roles[tk] === "i";
+    h = `<div class="caja" style="background:${imp ? "#7a1822" : "#1d4f80"}"><b>${!yoV ? "👻 Eres fantasma" : imp ? "🔪 Eres IMPOSTOR" : "🧑‍🚀 Eres TRIPULANTE"}</b><br><small>${!yoV ? "No hables de lo que viste. Puedes terminar tus tareas." : imp ? "Elimina sin que te vean. Tus tareas son falsas." : "Completa tus tareas y descubre al impostor."}</small></div>`;
+    h += `<div class="barra"><i style="width:${Math.round(P.progreso * 100)}%"></i></div><small>Tareas del equipo ${Math.round(P.progreso * 100)}%</small>`;
+    if (P.mensaje) h += `<div class="caja">${esc(P.mensaje)}</div>`;
+    h += `<div class="caja">` + P.tareas[tk].map(k => {
+      const [nombre, a] = LUGARES[k], lista = mio.listas.includes(k);
+      return `<div class="tarea"><span>${lista ? "✅" : "▫️"} ${nombre}</span>${lista ? "" : dist(pos, a) < CERCA && !imp ? b("tarea" + k, "Hacer", "oro") : `<small>${flecha(a)}</small>`}</div>`;
+    }).join("") + `</div>`;
+    if (yoV) {
+      if (imp) { const v = victima(), falta = Math.ceil((proximaMuerte - Date.now()) / 1000); h += falta > 0 ? `<p>Podrás eliminar en ${falta} s</p>` : v ? b("matar", "🔪 Eliminar a " + esc(v.nombre), "rojo") : "<p><small>Acércate a alguien para eliminarlo</small></p>"; }
+      if (P.cuerpos.some(c => dist(pos, c) < CERCA + 25)) h += b("reportar", "📢 Reportar cuerpo", "rojo");
+      if (!P.emergencias.includes(tk)) h += dist(pos, BOTON) < CERCA + 40 ? b("emergencia", "🚨 Botón de emergencia", "rojo") : `<p><small>🚨 Emergencia en el Salvador del Mundo: ${flecha(BOTON)}</small></p>`;
+    }
+    h += "<br>" + b("salir", "Abandonar");
+  } else if (P.fase === "reunion") {
+    const queda = Math.max(0, Math.ceil((P.reunion.fin - Date.now()) / 1000)), voto = mio.votoEn === P.reunion.id ? mio.voto : null;
+    h = `<div class="caja" style="background:#7a1822"><b>🚨 REUNIÓN</b><br>${esc(P.reunion.titulo)}<br>Quedan ${queda} s. Discutan y voten.</div>`;
+    h += Object.keys(P.roles).map(k => {
+      const ya = J.find(r => r.tk === k)?.votoEn === P.reunion.id;
+      return `<div class="tarea"><span>${vivo(P, k) ? (ya ? "🗳️" : "▫️") : "💀"} ${esc(P.nombres[k])}${P.roles[tk] === "i" && P.roles[k] === "i" ? " (impostor)" : ""}</span>${yoV && !voto && vivo(P, k) ? b("voto" + k, "Votar") : voto === k ? "<small>tu voto</small>" : ""}</div>`;
+    }).join("");
+    h += yoV ? (voto ? "<p>Voto enviado</p>" : b("votonadie", "No expulsar a nadie")) : "<p>Los fantasmas no votan</p>";
+  } else {
+    h = `<div class="caja" style="background:${P.ganador === "impostores" ? "#7a1822" : "#17663a"}"><b>🏆 Ganan los ${P.ganador}</b><br>${esc(P.mensaje)}</div>`;
+    h += `<div class="caja">Impostores: ${Object.keys(P.roles).filter(k => P.roles[k] === "i").map(k => esc(P.nombres[k])).join(", ")}</div>` + b("crear", "Jugar otra", "oro") + b("salir", "Salir");
+  }
+  if (h !== htmlPrevio) $("v").innerHTML = htmlPrevio = h;
+}
+function accion(a) {
+  if (a === "crear") { publicar({fase: "sala", n: P.n || 0}); unirse(); }
+  else if (a === "unirse") unirse();
+  else if (a === "salir") salirse();
+  else if (a === "empezar") publicar(repartir(P, jugadores()));
+  else if (a === "matar") { const v = victima(); if (!v) return; proximaMuerte = Date.now() + ESPERA; mio.matar = {id: tk + "m" + (++serie) + Date.now(), n: P.n, a: v.tk, x: Math.round(v.x), y: Math.round(v.y)}; api.player.teleport(v.x, v.y); enviar(); }
+  else if (a === "reportar" || a === "emergencia") { mio.pedir = {id: tk + "r" + (++serie) + Date.now(), n: P.n, tipo: a}; enviar(); }
+  else if (a.startsWith("voto")) { mio.voto = a.slice(4); mio.votoEn = P.reunion.id; enviar(); }
+  else if (a.startsWith("tarea")) minijuego(+a.slice(5));
+  pintar();
+}
+document.addEventListener("click", e => { const a = e.target.dataset?.a; if (a) accion(a); });
+
+// ---------------------------------------------------------------- minijuegos de las tareas
+let reloj = null;
+function cerrarMini() { clearInterval(reloj); $("mini").style.display = "none"; $("mini").innerHTML = ""; }
+function minijuego(k) {
+  const m = $("mini"); m.innerHTML = ""; m.style.display = "flex";
+  const crear = (tag, texto, padre = m) => { const n = document.createElement(tag); n.textContent = texto; padre.appendChild(n); return n; };
+  const listo = () => { cerrarMini(); if (!mio.listas.includes(k)) { mio.listas.push(k); mio.hechas = mio.listas.length; enviar(); } pintar(); };
+  crear("h3", LUGARES[k][0]);
+  const tipo = k % 3;
+  if (tipo === 0) {
+    crear("p", "Toca los números en orden");
+    const caja = crear("div", ""); let sigue = 1;
+    [1, 2, 3, 4, 5, 6, 7, 8].sort(() => Math.random() - .5).forEach(n => { const b = crear("button", n, caja); b.onclick = () => { if (n === sigue) { b.style.visibility = "hidden"; if (++sigue > 8) listo(); } else { sigue = 1; for (const x of caja.children) x.style.visibility = ""; } }; });
+  } else if (tipo === 1) {
+    crear("p", "Mantén presionado hasta completar");
+    const barra = crear("progress", ""); barra.max = 100; barra.value = 0;
+    const b = crear("button", "MANTENER"); let pulsado = false;
+    b.onpointerdown = () => pulsado = true; b.onpointerup = b.onpointerleave = () => pulsado = false;
+    reloj = setInterval(() => { barra.value = pulsado ? barra.value + 2 : 0; if (barra.value >= 100) listo(); }, 60);
+  } else {
+    const colores = ["🔴", "🟢", "🔵", "🟡"], serieC = Array.from({length: 5}, () => colores[Math.floor(Math.random() * 4)]);
+    crear("p", "Repite la secuencia: " + serieC.join(" "));
+    const caja = crear("div", ""); let i = 0; const marca = crear("p", "0 / 5");
+    colores.forEach(c => { crear("button", c, caja).onclick = () => { i = c === serieC[i] ? i + 1 : 0; marca.textContent = i + " / 5"; if (i === 5) listo(); }; });
+  }
+  crear("button", "Cancelar").onclick = cerrarMini;
+}
+
+function iniciar(wa) {
+  api = wa;
+  if (api.player.playerId !== undefined) tk = "j" + api.player.playerId;
+  const leer = (i, v) => { try { const r = JSON.parse(v); registros[i] = r && r.tk ? {r, visto: Date.now()} : {r: null, visto: 0}; } catch { registros[i] = {r: null, visto: 0}; } };
+  const partida = v => { try { P = JSON.parse(v) || libre(); } catch { P = libre(); } if (!P.fase) P = libre(); alCambiar(); };
+  for (let i = 0; i < CUPOS; i++) {
+    leer(i, api.state.loadVariable("au_p" + i));
+    if (registros[i].r?.tk === tk) { miSlot = i; const r = registros[i].r; mio = {hechas: r.hechas, n: r.n, listas: r.listas || [], voto: r.voto, votoEn: r.votoEn, pedir: r.pedir, matar: r.matar}; rondaVista = r.n; }
+    api.state.onVariableChange("au_p" + i).subscribe(v => { leer(i, v); pintar(); });
+  }
+  api.state.onVariableChange("au_partida").subscribe(partida);
+  partida(api.state.loadVariable("au_partida"));
+  setInterval(enviar, 3500);
+  setInterval(() => {
+    if (anfitrion() && participo()) { const n = arbitrar(P, jugadores(), Date.now()); if (n) publicar(n); }
+    pintar();
+  }, 500);
+}
+
+if (location.search.includes("prueba")) {
+  const J = ["a", "b", "c", "d"].map((k, i) => ({tk: k, nombre: k.toUpperCase(), n: 1, hechas: 0, slot: i}));
+  const r = [], ok = (n, c) => r.push((c ? "ok " : "FALLA ") + n);
+  let G = repartir({n: 0}, J); const imp = J.find(j => G.roles[j.tk] === "i"), trip = J.filter(j => G.roles[j.tk] === "t");
+  ok("un impostor", trip.length === 3);
+  imp.matar = {id: "m1", n: 1, a: trip[0].tk, x: 10, y: 10}; G = arbitrar(G, J, 0); ok("elimina", G.muertos.includes(trip[0].tk) && G.cuerpos.length === 1 && G.fase === "juego");
+  trip[1].pedir = {id: "r1", n: 1, tipo: "reportar"}; G = arbitrar(G, J, 0); ok("reunion", G.fase === "reunion" && !G.cuerpos.length);
+  for (const j of [imp, trip[1], trip[2]]) { j.voto = imp.tk; j.votoEn = "r1"; } const F = arbitrar(G, J, 1000); ok("expulsa y ganan tripulantes", F.fase === "fin" && F.ganador === "tripulantes");
+  for (const j of [imp, trip[1], trip[2]]) j.voto = "nadie"; const S = arbitrar(G, J, 1000); ok("nadie expulsado", S.fase === "juego" && S.muertos.length === 1);
+  let H = repartir({n: 0}, J); J.forEach(j => { j.matar = j.pedir = null; j.hechas = 4; }); H = arbitrar(H, J, 0); ok("gana por tareas", H.ganador === "tripulantes");
+  let I = repartir({n: 0}, J); const m = J.find(j => I.roles[j.tk] === "i"), v = J.filter(j => I.roles[j.tk] === "t"); J.forEach(j => j.hechas = 0);
+  m.matar = {id: "x1", n: 1, a: v[0].tk, x: 0, y: 0}; I = arbitrar(I, J, 0); m.matar = {id: "x2", n: 1, a: v[1].tk, x: 0, y: 0}; I = arbitrar(I, J, 0); ok("ganan impostores", I.ganador === "impostores");
+  // pantalla de juego con un WorkAdventure simulado
+  const vars = {}, obs = {subscribe() {}}; let tp = 0;
+  iniciar({player: {playerId: 1, name: "Ana", teleport: () => tp++}, players: {list: () => [].values()}, room: {website: {create() {}, delete() {}}},
+    state: {loadVariable: k => vars[k], saveVariable: async (k, x) => { vars[k] = x; }, onVariableChange: () => obs}});
+  accion("crear"); ["Beto", "Carla", "Dani"].forEach((n, i) => registros[i + 1] = {r: {tk: "j" + (i + 2), nombre: n, hechas: 0, n: 0}, visto: Date.now()});
+  accion("empezar"); P.roles[tk] = "t"; P.roles.j2 = "i"; P.roles.j3 = P.roles.j4 = "t"; pos = LUGARES[P.tareas[tk][0]][1]; pintar();
+  ok("pantalla", $("v").innerHTML.includes("TRIPULANTE") && $("v").innerHTML.includes("Hacer"));
+  accion("tarea" + P.tareas[tk][0]); ok("minijuego", $("mini").style.display === "flex"); cerrarMini();
+  document.title = "PRUEBA " + r.join(" | ");
+} else {
+  let origen = "https://play.workadventu.re";
+  try { if (document.referrer) origen = new URL(document.referrer).origin; } catch {}
+  const s = document.createElement("script");
+  s.src = origen + "/iframe_api.js"; s.onerror = () => $("v").textContent = "Abre este panel desde WorkAdventure.";
+  s.onload = () => WA.onInit().then(async () => {
+    base = new URL(".", location.href).href;
+    try { await WA.players.configureTracking(); } catch (e) { console.error(e); }
+    const p = await WA.player.getPosition(); pos = {x: p.x, y: p.y};
+    WA.player.onPlayerMove(m => pos = {x: m.x, y: m.y});
+    iniciar(WA);
+  });
+  document.head.appendChild(s);
+}
+</script>
+</body>
+</html>
