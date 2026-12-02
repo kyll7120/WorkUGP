@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Billar</title>
+<style>
+  body{margin:0;background:radial-gradient(circle at 50% 20%,#43301f,#120c08 75%);color:#fff;font-family:system-ui,sans-serif;text-align:center;min-height:100vh}
+  h1{margin:8px;font-size:22px;letter-spacing:6px;color:#ffd35a}
+  canvas{width:min(96vw,840px);touch-action:none;filter:drop-shadow(0 14px 18px #000a);cursor:crosshair}
+  #info{min-height:22px;font-weight:700;margin:6px}
+  #jug span{display:inline-block;background:#0006;border-radius:20px;padding:5px 12px;margin:3px;font-size:13px}
+  #jug span.turno{background:#ffd35a;color:#222;font-weight:700}
+  .btn{font-size:14px;font-weight:700;padding:9px 15px;margin:4px;border:0;border-radius:20px;background:#fff;color:#2b1c10;cursor:pointer;box-shadow:0 4px 0 #0006}
+</style>
+</head>
+<body>
+<h1>BILLAR</h1>
+<div id="jug"></div>
+<div id="info">Conectando...</div>
+<canvas id="c" width="840" height="440"></canvas>
+<div id="acciones"></div>
+<p style="font-size:12px;opacity:.7">Arrastra desde la mesa hacia atrás para apuntar y dar fuerza, y suelta para tirar.</p>
+<script>
+const R = 11, W = 800, H = 400, M = 20;
+const COL = ["#fff", "#f2c21a", "#2457c5", "#d6322e", "#6b2fa0", "#ef7d1a", "#1f8a4c", "#8e2430", "#111"];
+const TRONERAS = [[0, 0], [W / 2, -4], [W, 0], [0, H], [W / 2, H + 4], [W, H]];
+const mesa = location.hash.slice(1) || "billar1";
+const yo = {id: Math.random().toString(36).slice(2, 9), nombre: "Tú"};
+const lienzo = document.getElementById("c"), g = lienzo.getContext("2d");
+const $ = id => document.getElementById(id);
+let E = null, enLinea = false, vista = [], anim = null, apunta = null, visto = -1;
+
+// ---------------------------------------------------------------- reglas y fisica
+function formacion() {
+  const b = [{n: 0, x: 200, y: 200}], orden = [1, 9, 2, 10, 8, 3, 11, 7, 14, 4, 5, 13, 15, 6, 12];
+  let k = 0;
+  for (let f = 0; f < 5; f++) for (let i = 0; i <= f; i++) b.push({n: orden[k++], x: 560 + f * R * 1.76, y: 200 - f * (R + .15) + i * (R + .15) * 2});
+  return b;
+}
+const vacio = () => ({num: 0, jugadores: [], bolas: formacion(), turno: 0, grupos: [null, null], fin: false, mensaje: "", tiro: null});
+const mover = b => b.map(q => ({n: q.n, x: q.x, y: q.y, vx: 0, vy: 0, fuera: !!q.fuera}));
+function golpear(b, ang, fuerza) { b[0].vx = Math.cos(ang) * fuerza; b[0].vy = Math.sin(ang) * fuerza; }
+function paso(b, caidas) {
+  let activo = false;
+  for (let s = 0; s < 4; s++) {
+    for (const q of b) {
+      if (q.fuera) continue;
+      q.x += q.vx / 4; q.y += q.vy / 4;
+      if (TRONERAS.some(t => (q.x - t[0]) ** 2 + (q.y - t[1]) ** 2 < 23 * 23)) { q.fuera = true; q.vx = q.vy = 0; caidas.push(q.n); continue; }
+      if (q.x < R) { q.x = R; q.vx = Math.abs(q.vx) * .86; } if (q.x > W - R) { q.x = W - R; q.vx = -Math.abs(q.vx) * .86; }
+      if (q.y < R) { q.y = R; q.vy = Math.abs(q.vy) * .86; } if (q.y > H - R) { q.y = H - R; q.vy = -Math.abs(q.vy) * .86; }
+    }
+    for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) {
+      const p = b[i], q = b[j];
+      if (p.fuera || q.fuera) continue;
+      const dx = q.x - p.x, dy = q.y - p.y, d2 = dx * dx + dy * dy;
+      if (d2 >= 4 * R * R || !d2) continue;
+      const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, solape = (2 * R - d) / 2;
+      p.x -= nx * solape; p.y -= ny * solape; q.x += nx * solape; q.y += ny * solape;
+      const v = (p.vx - q.vx) * nx + (p.vy - q.vy) * ny;
+      if (v > 0) { const k = v * .97; p.vx -= k * nx; p.vy -= k * ny; q.vx += k * nx; q.vy += k * ny; }
+    }
+  }
+  for (const q of b) {
+    const v = Math.sqrt(q.vx * q.vx + q.vy * q.vy);
+    if (!v) continue;
+    const n = Math.max(0, v * .991 - .018);
+    q.vx *= n / v; q.vy *= n / v;
+    if (n) activo = true;
+  }
+  return activo;
+}
+function resolver(e, ang, fuerza) {
+  const b = mover(e.bolas), caidas = [];
+  golpear(b, ang, fuerza);
+  for (let i = 0; i < 3000 && paso(b, caidas); i++);
+  const s = JSON.parse(JSON.stringify(e)), solo = e.jugadores.length < 2, yoT = e.turno;
+  s.num++; s.tiro = {a: ang, f: fuerza, antes: e.bolas};
+  const falta = caidas.includes(0), tipo = n => n < 8 ? "lisas" : "rayadas";
+  const propias = caidas.filter(n => n && n !== 8);
+  if (!solo && !s.grupos[yoT] && propias.length && !falta) { s.grupos[yoT] = tipo(propias[0]); s.grupos[1 - yoT] = s.grupos[yoT] === "lisas" ? "rayadas" : "lisas"; }
+  const quien = e.jugadores[yoT] ? e.jugadores[yoT].nombre : "Jugador";
+  if (caidas.includes(8)) {
+    const quedaban = e.bolas.some(q => !q.fuera && q.n && q.n !== 8 && (solo || !e.grupos[yoT] || tipo(q.n) === e.grupos[yoT]));
+    s.fin = true;
+    const gana = !quedaban && !falta ? yoT : 1 - yoT;
+    s.mensaje = solo ? (quedaban || falta ? "La 8 entró antes de tiempo" : "¡Mesa limpia!") : "¡Ganó " + e.jugadores[gana].nombre + "!";
+  } else {
+    const acierta = !falta && propias.some(n => solo || !s.grupos[yoT] || tipo(n) === s.grupos[yoT]);
+    s.mensaje = falta ? "Falta: la blanca entró" : propias.length ? quien + " metió la " + propias.join(", ") : "";
+    if (!solo && !acierta) s.turno = 1 - yoT;
+  }
+  if (falta) { const w = b[0]; w.fuera = false; w.x = 200; w.y = 200; while (b.some(q => q !== w && !q.fuera && (q.x - w.x) ** 2 + (q.y - w.y) ** 2 < 4 * R * R)) w.x -= R; }
+  s.bolas = b.map(q => ({n: q.n, x: q.x, y: q.y, fuera: q.fuera}));
+  return s;
+}
+function pensar(e) {
+  const b = e.bolas, w = b[0], grupo = e.grupos[e.turno];
+  let obj = b.filter(q => !q.fuera && q.n && q.n !== 8 && (!grupo || (q.n < 8 ? "lisas" : "rayadas") === grupo));
+  if (!obj.length) obj = b.filter(q => !q.fuera && q.n === 8);
+  let mejor = null;
+  for (const q of obj) for (const t of TRONERAS) {
+    const d = Math.hypot(t[0] - q.x, t[1] - q.y), gx = q.x - (t[0] - q.x) / d * 2 * R, gy = q.y - (t[1] - q.y) / d * 2 * R;
+    const d2 = Math.hypot(gx - w.x, gy - w.y);
+    const corte = ((gx - w.x) * (t[0] - q.x) + (gy - w.y) * (t[1] - q.y)) / (d2 * d || 1);
+    const nota = corte * 600 - d - d2 * .5;
+    if (!mejor || nota > mejor.nota) mejor = {nota, a: Math.atan2(gy - w.y, gx - w.x), f: Math.min(17, 5 + (d + d2) / 75)};
+  }
+  return {a: mejor.a + (Math.random() - .5) * .045, f: mejor.f};
+}
+
+// ---------------------------------------------------------------- pantalla
+function guardar(e) {
+  E = e;
+  if (enLinea) WA.state.saveVariable(mesa, JSON.stringify(e)).catch(console.error);
+  actualizar();
+}
+function actualizar() {
+  if (E.num !== visto) {
+    if (E.tiro && E.num === visto + 1) { anim = mover(E.tiro.antes); golpear(anim, E.tiro.a, E.tiro.f); }
+    else anim = null;
+    visto = E.num;
+  }
+  if (!anim) vista = mover(E.bolas);
+  panel();
+}
+const el = (tag, props, padre) => { const n = Object.assign(document.createElement(tag), props); padre.appendChild(n); return n; };
+const boton = (t, f) => el("button", {className: "btn", textContent: t, onclick: f}, $("acciones"));
+const sentado = () => E.jugadores.findIndex(j => j.id === yo.id);
+const miTurno = () => E && !anim && !E.fin && sentado() === E.turno && E.jugadores.length > 0;
+function panel() {
+  $("jug").textContent = ""; $("acciones").textContent = "";
+  E.jugadores.forEach((j, i) => el("span", {textContent: j.nombre + (E.grupos[i] ? " (" + E.grupos[i] + ")" : ""), className: i === E.turno && !E.fin ? "turno" : ""}, $("jug")));
+  $("info").textContent = (E.mensaje ? E.mensaje + ". " : "") + (!E.jugadores.length ? "La mesa está libre" : E.fin || anim ? "" : miTurno() ? "¡Tu turno!" : "Turno de " + E.jugadores[E.turno].nombre);
+  if (sentado() < 0 && E.jugadores.length < 2) boton(E.jugadores.length ? "Unirme a la partida" : "Sentarme", () => {
+    const n = JSON.parse(JSON.stringify(E)); n.jugadores.push({...yo}); guardar(n); });
+  if (sentado() === 0 && E.jugadores.length === 1) boton("Jugar contra la PC", () => {
+    const n = vacio(); n.jugadores = [{...yo}, {id: "pc", nombre: "PC", bot: true}]; n.num = E.num + 2; guardar(n); });
+  boton(E.fin ? "Nueva partida" : "Reiniciar mesa", () => { const n = vacio(); n.num = E.num + 2; guardar(n); });
+}
+function punto(ev) {
+  const r = lienzo.getBoundingClientRect();
+  return [(ev.clientX - r.left) * 840 / r.width - M, (ev.clientY - r.top) * 440 / r.height - M];
+}
+function mira(ev) {
+  const [x, y] = punto(ev), dx = apunta.x - x, dy = apunta.y - y, d = Math.hypot(dx, dy);
+  // arrastrar hacia atras da fuerza; la direccion es la contraria al arrastre
+  apunta.a = Math.atan2(dy, dx); apunta.f = Math.min(18, d / 9);
+}
+lienzo.onpointerdown = ev => { if (!miTurno()) return; const [x, y] = punto(ev); apunta = {x, y, a: 0, f: 0}; lienzo.setPointerCapture(ev.pointerId); };
+lienzo.onpointermove = ev => { if (apunta) mira(ev); };
+lienzo.onpointerup = ev => { if (!apunta) return; mira(ev); const t = apunta; apunta = null; if (t.f > .8 && miTurno()) guardar(resolver(E, t.a, t.f)); };
+
+function bola(q) {
+  const x = q.x + M, y = q.y + M;
+  g.fillStyle = "#0006"; g.beginPath(); g.arc(x + 3, y + 4, R, 0, 7); g.fill();
+  g.save(); g.beginPath(); g.arc(x, y, R, 0, 7); g.clip();
+  const c = COL[q.n > 8 ? q.n - 8 : q.n];
+  g.fillStyle = q.n > 8 ? "#f4f0e6" : c; g.fillRect(x - R, y - R, 2 * R, 2 * R);
+  if (q.n > 8) { g.fillStyle = c; g.fillRect(x - R, y - 6, 2 * R, 12); }
+  const luz = g.createRadialGradient(x - 4, y - 5, 1, x, y, R + 2);
+  luz.addColorStop(0, "#ffffffcc"); luz.addColorStop(.35, "#ffffff11"); luz.addColorStop(1, "#00000088");
+  g.fillStyle = luz; g.fillRect(x - R, y - R, 2 * R, 2 * R); g.restore();
+  if (q.n) { g.fillStyle = "#fff"; g.beginPath(); g.arc(x, y, 5.5, 0, 7); g.fill(); g.fillStyle = "#111"; g.font = "bold 8px system-ui"; g.textAlign = "center"; g.fillText(q.n, x, y + 3); }
+}
+function dibujar() {
+  g.fillStyle = "#6d3f1f"; g.fillRect(0, 0, 840, 440); g.fillStyle = "#8d5429"; g.fillRect(4, 4, 832, 5);
+  const p = g.createRadialGradient(420, 220, 40, 420, 220, 480); p.addColorStop(0, "#2a9d63"); p.addColorStop(1, "#136140");
+  g.fillStyle = p; g.fillRect(M, M, W, H);
+  for (const t of TRONERAS) { g.fillStyle = "#050505"; g.beginPath(); g.arc(t[0] + M, t[1] + M, 19, 0, 7); g.fill(); }
+  g.strokeStyle = "#ffffff33"; g.beginPath(); g.moveTo(200 + M, M); g.lineTo(200 + M, H + M); g.stroke();
+  vista.forEach(q => !q.fuera && bola(q));
+  if (apunta && miTurno() && apunta.f > .3) {
+    const w = vista[0], x = w.x + M, y = w.y + M, c = Math.cos(apunta.a), s = Math.sin(apunta.a);
+    g.setLineDash([6, 6]); g.strokeStyle = "#fffc"; g.beginPath(); g.moveTo(x, y); g.lineTo(x + c * 190, y + s * 190); g.stroke(); g.setLineDash([]);
+    const a = R + 4 + apunta.f * 5;
+    g.lineCap = "round"; g.lineWidth = 7; g.strokeStyle = "#d9a86a"; g.beginPath(); g.moveTo(x - c * a, y - s * a); g.lineTo(x - c * (a + 230), y - s * (a + 230)); g.stroke(); g.lineWidth = 1;
+    g.fillStyle = "hsl(" + (120 - apunta.f * 6.6) + ",90%,55%)"; g.fillRect(M + 10, H + M - 14, apunta.f * 12, 8);
+  }
+}
+function ciclo() {
+  if (anim) { const ok = paso(anim, []); vista = anim; if (!ok) { anim = null; vista = mover(E.bolas); panel(); } }
+  dibujar(); requestAnimationFrame(ciclo);
+}
+setInterval(() => {
+  if (!E || anim || E.fin || !E.jugadores[E.turno]?.bot || E.jugadores[0].id !== yo.id) return;
+  const t = pensar(E); guardar(resolver(E, t.a, t.f));
+}, 1200);
+
+function iniciar(e) { E = e; visto = e.num; vista = mover(e.bolas); anim = null; panel(); }
+function leer(v) { try { const e = JSON.parse(v); return e && e.bolas ? e : vacio(); } catch { return vacio(); } }
+function sinConexion() { if (E) return; iniciar(vacio()); $("info").textContent = "Sin conexión con WorkAdventure: puedes jugar solo o contra la PC"; }
+
+if (location.search.includes("prueba")) {
+  let fin = 0, mal = 0;
+  for (let p = 0; p < 15; p++) {
+    let e = vacio(); e.jugadores = [{id: "a", nombre: "A"}, {id: "b", nombre: "B"}];
+    for (let t = 0; t < 400 && !e.fin; t++) {
+      const k = pensar(e); e = resolver(e, k.a, k.f);
+      if (e.bolas.some(q => !q.fuera && !(q.x >= 0 && q.x <= W && q.y >= 0 && q.y <= H))) mal++;
+    }
+    if (e.fin) fin++;
+  }
+  const e = vacio(); e.jugadores = [{...yo}, {id: "pc", nombre: "PC", bot: true}]; iniciar(e); apunta = {x: 200, y: 200, a: 0, f: 9};
+  document.title = "PRUEBA fin " + fin + "/15 fuera " + mal;
+} else {
+  let origen = "https://play.workadventu.re";
+  try { if (document.referrer) origen = new URL(document.referrer).origin; } catch {}
+  const s = document.createElement("script");
+  s.src = origen + "/iframe_api.js";
+  s.onerror = sinConexion;
+  s.onload = () => WA.onInit().then(() => {
+    yo.nombre = WA.player.name || "Jugador"; enLinea = true;
+    iniciar(leer(WA.state.loadVariable(mesa)));
+    WA.state.onVariableChange(mesa).subscribe(v => { E = leer(v); actualizar(); });
+  });
+  document.head.appendChild(s);
+  setTimeout(sinConexion, 5000);
+}
+const espera = setInterval(() => { if (E) { clearInterval(espera); ciclo(); } }, 100);
+</script>
+</body>
+</html>

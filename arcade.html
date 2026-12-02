@@ -2,37 +2,77 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Arcade: la culebrita</title>
 <style>
-  body{margin:0;background:#12121c;color:#fff;font-family:monospace;text-align:center}
-  canvas{background:#1f2a22;border:6px solid #e9c46a;border-radius:8px;max-width:95vw}
+  body{margin:0;background:radial-gradient(circle at 50% 20%,#1f4a39,#08120e 75%);color:#fff;font-family:system-ui,sans-serif;text-align:center;min-height:100vh}
+  h1{margin:10px;font-size:22px;letter-spacing:4px;color:#c8ff8a}
+  canvas{width:min(92vw,66vh,480px);border:4px solid #e9c46a;border-radius:12px;box-shadow:0 0 30px #5fd67a66}
+  .btn{font-size:17px;font-weight:700;padding:9px 16px;margin:3px;border:0;border-radius:10px;background:#fff;color:#12382a;cursor:pointer}
+  a{color:#9fd8ff;font-size:13px}
 </style>
 </head>
 <body>
-<h2>La culebrita</h2>
-<p id="p">Haz clic aquí y usa las flechas</p>
-<canvas id="c" width="400" height="400"></canvas>
+<h1>LA CULEBRITA</h1>
+<p id="p">Haz clic en el tablero y usa las flechas</p>
+<canvas id="c" width="480" height="480"></canvas>
+<div><button class="btn" data-k="ArrowLeft">◀</button><button class="btn" data-k="ArrowUp">▲</button><button class="btn" data-k="ArrowDown">▼</button><button class="btn" data-k="ArrowRight">▶</button><button class="btn" data-k="p">Pausa</button></div>
+<p><a href="tetris.html">Cambiar a Tetris</a></p>
 <script>
-const g = document.getElementById("c").getContext("2d"), p = document.getElementById("p");
-let s, d, f, puntos, mejor = 0;
-function nueva() { s = [[10, 10], [9, 10], [8, 10]]; d = [1, 0]; puntos = 0; comida(); }
-function comida() { do f = [Math.random() * 20 | 0, Math.random() * 20 | 0]; while (s.some(q => q[0] === f[0] && q[1] === f[1])); }
-let ultima = [1, 0];
-addEventListener("keydown", e => {
-  const n = {ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0]}[e.key];
-  if (n) { e.preventDefault(); if (n[0] !== -ultima[0] || n[1] !== -ultima[1]) d = n; }
-});
-nueva();
-setInterval(() => {
-  const h = [s[0][0] + d[0], s[0][1] + d[1]]; ultima = d;
-  if (h[0] < 0 || h[1] < 0 || h[0] > 19 || h[1] > 19 || s.some(q => q[0] === h[0] && q[1] === h[1])) { mejor = Math.max(mejor, puntos); nueva(); return; }
+const lienzo = document.getElementById("c"), g = lienzo.getContext("2d"), p = document.getElementById("p");
+const N = 20, C = 24;
+let s, d, ultima, f, oro, puntos, record = 0, estado = "inicio", reloj = 0, antes = 0;
+try { record = +localStorage.getItem("culebraRecord") || 0; } catch {}
+function nueva() { s = [[10, 10], [9, 10], [8, 10]]; d = ultima = [1, 0]; puntos = 0; oro = null; comida(); }
+function libre() { let q; do q = [Math.random() * N | 0, Math.random() * N | 0]; while (s.some(a => a[0] === q[0] && a[1] === q[1])); return q; }
+function comida() { f = libre(); if (!oro && Math.random() < .18) oro = [...libre(), 45]; }
+function tecla(k) {
+  if (estado !== "juego") { if (estado !== "pausa") nueva(); estado = "juego"; return; }
+  if (k === "p") { estado = "pausa"; return; }
+  const n = {ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0]}[k];
+  if (n && (n[0] !== -ultima[0] || n[1] !== -ultima[1])) d = n;
+}
+addEventListener("keydown", e => { if (/^Arrow/.test(e.key) || e.key === "p") { e.preventDefault(); tecla(e.key); } });
+document.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { b.blur(); tecla(b.dataset.k); });
+lienzo.onclick = () => { if (estado !== "juego") tecla(""); };
+function paso() {
+  const h = [(s[0][0] + d[0] + N) % N, (s[0][1] + d[1] + N) % N]; ultima = d;
+  if (s.slice(0, -1).some(q => q[0] === h[0] && q[1] === h[1])) { estado = "fin"; record = Math.max(record, puntos); try { localStorage.setItem("culebraRecord", record); } catch {} return; }
   s.unshift(h);
-  if (h[0] === f[0] && h[1] === f[1]) { puntos++; comida(); } else s.pop();
-  g.clearRect(0, 0, 400, 400);
-  g.fillStyle = "#ff5d5d"; g.fillRect(f[0] * 20 + 3, f[1] * 20 + 3, 14, 14);
-  s.forEach((q, i) => { g.fillStyle = i ? "#5fd67a" : "#c8ff8a"; g.fillRect(q[0] * 20 + 1, q[1] * 20 + 1, 18, 18); });
-  p.textContent = "Puntos: " + puntos + " · Récord: " + mejor;
-}, 120);
+  if (h[0] === f[0] && h[1] === f[1]) { puntos++; comida(); }
+  else if (oro && h[0] === oro[0] && h[1] === oro[1]) { puntos += 5; oro = null; }
+  else s.pop();
+  if (oro && --oro[2] <= 0) oro = null;
+}
+function bola(x, y, r, c) { g.fillStyle = c; g.beginPath(); g.arc(x * C + C / 2, y * C + C / 2, r, 0, 7); g.fill(); }
+function pintar(t) {
+  for (let x = 0; x < N; x++) for (let y = 0; y < N; y++) { g.fillStyle = (x + y) % 2 ? "#17382a" : "#1b4031"; g.fillRect(x * C, y * C, C, C); }
+  bola(f[0], f[1], 9 + Math.sin(t / 150), "#ff5d5d"); bola(f[0] - .12, f[1] - .12, 3, "#ffb3b3");
+  if (oro) bola(oro[0], oro[1], 10 + 2 * Math.sin(t / 80), "#ffd83d");
+  for (let i = s.length - 1; i >= 0; i--) { bola(s[i][0], s[i][1] + .08, 12, "#0005"); bola(s[i][0], s[i][1], 11, i % 2 ? "#4cc46a" : "#6fe085"); }
+  const [hx, hy] = s[0];
+  bola(hx, hy, 12, "#c8ff8a");
+  for (const l of [-.18, .18]) { const ex = hx + d[0] * .15 + d[1] * l, ey = hy + d[1] * .15 + d[0] * l; bola(ex, ey, 3.5, "#fff"); bola(ex + d[0] * .05, ey + d[1] * .05, 1.8, "#111"); }
+  if (estado !== "juego") {
+    g.fillStyle = "#000b"; g.fillRect(0, 180, 480, 120); g.fillStyle = "#fff"; g.textAlign = "center";
+    g.font = "bold 32px system-ui"; g.fillText({inicio: "¿Listo?", pausa: "Pausa", fin: "Fin del juego"}[estado], 240, 235);
+    g.font = "18px system-ui"; g.fillText("Haz clic para " + (estado === "fin" ? "volver a jugar" : "jugar"), 240, 275);
+  }
+  p.textContent = "Puntos: " + puntos + " · Récord: " + Math.max(record, puntos) + " · La fruta dorada vale 5";
+}
+function ciclo(t) {
+  if (estado === "juego") { reloj += t - antes; if (reloj > Math.max(65, 140 - puntos * 2)) { reloj = 0; paso(); } }
+  antes = t; pintar(t); requestAnimationFrame(ciclo);
+}
+nueva();
+if (location.search.includes("prueba")) {
+  let err = "";
+  try { estado = "juego"; for (let i = 0; i < 20000; i++) { if (estado === "fin") { nueva(); estado = "juego"; } tecla(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"][Math.random() * 4 | 0]); paso(); } }
+  catch (e) { err = e.message; }
+  document.title = err ? "ERROR " + err : "PRUEBA OK";
+  nueva(); estado = "inicio";
+}
+pintar(0); requestAnimationFrame(ciclo);
 </script>
 </body>
 </html>

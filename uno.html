@@ -5,32 +5,79 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mesa de cartas UNO</title>
 <style>
-  body{margin:0;font-family:system-ui,sans-serif;background:radial-gradient(#2f8a5c,#143d2a);color:#fff;min-height:100vh;text-align:center}
-  h1{font-size:20px;margin:12px}
-  #info{min-height:24px;margin:8px}
-  .carta{display:inline-flex;align-items:center;justify-content:center;width:56px;height:84px;margin:4px;border-radius:9px;border:4px solid #fff;
-    font-size:24px;font-weight:800;color:#fff;box-shadow:0 5px 0 #0006,0 8px 14px #0006;cursor:pointer;vertical-align:middle;padding:0;transition:transform .12s}
-  button.carta:hover:not(:disabled){transform:translateY(-10px)}
-  .carta:disabled{filter:brightness(.55);cursor:default}
-  .r{background:#d8353d}.a{background:#e8b21e}.v{background:#2f9e52}.z{background:#2d6fd0}.n{background:#22222a}.dorso{background:#8b1e2b;font-size:15px}
-  .btn{font-size:15px;padding:9px 16px;margin:5px;border:0;border-radius:8px;background:#fff;color:#143d2a;font-weight:700;cursor:pointer}
-  #jugadores span{display:inline-block;background:#0004;border-radius:8px;padding:6px 10px;margin:3px}
-  #jugadores span.turno{background:#ffd35a;color:#222}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,sans-serif;color:#fff;min-height:100vh;overflow-x:hidden;text-align:center;
+    background:radial-gradient(circle at 50% 35%,#4a3352,#17101f 75%)}
+  #sala{position:relative;width:100%;max-width:760px;height:560px;margin:0 auto}
+  #mesa{position:absolute;left:8%;right:8%;top:105px;height:285px;border-radius:50%;
+    background:radial-gradient(ellipse at 50% 40%,#36a56c,#17603c 70%);border:16px solid #8a5230;
+    box-shadow:inset 0 0 40px #0008,0 6px 0 #5c331b,0 26px 40px #000a}
+  #centro{position:absolute;left:50%;top:247px;transform:translate(-50%,-50%);display:flex;gap:18px;align-items:center;z-index:3}
+  #info{position:absolute;left:0;right:0;top:318px;font-weight:700;text-shadow:0 2px 3px #000;z-index:4;padding:0 20%;font-size:14px}
+  .jugador{position:absolute;width:150px;transform:translate(-50%,-50%);z-index:2}
+  .silueta{display:block;margin:0 auto -14px;filter:drop-shadow(0 6px 5px #0009)}
+  .abanico{position:relative;height:66px}
+  .abanico .carta{position:absolute;left:50%;top:4px;margin-left:-19px;transform-origin:50% 130%}
+  .mano-dedos{position:absolute;top:48px;width:22px;height:17px;border-radius:50% 50% 45% 45%;box-shadow:inset 0 -3px 0 #0003,0 3px 4px #0007;z-index:5}
+  .mano-dedos::after{content:"";position:absolute;left:4px;top:-4px;width:5px;height:11px;border-radius:4px;background:inherit}
+  .nombre{display:inline-block;background:#000a;border-radius:20px;padding:3px 11px;font-size:13px;font-weight:700;white-space:nowrap}
+  .turno .nombre{background:#ffd35a;color:#222;animation:latido 1s infinite}
+  .turno .silueta{filter:drop-shadow(0 0 10px #ffd35a)}
+  @keyframes latido{50%{transform:scale(1.1)}}
+  .carta{position:relative;display:inline-block;width:62px;height:92px;border-radius:9px;border:4px solid #fff;padding:0;color:#fff;
+    font:900 30px/84px system-ui,sans-serif;box-shadow:0 3px 6px #0009;overflow:hidden;flex:none;text-shadow:2px 2px 0 #0007}
+  .carta::before{content:"";position:absolute;left:5px;right:5px;top:13px;bottom:13px;border-radius:50%;background:#fff3;transform:rotate(32deg)}
+  .carta b{position:relative}
+  .carta small{position:absolute;left:3px;top:2px;font-size:11px;line-height:12px}
+  .carta small+small{left:auto;top:auto;right:3px;bottom:2px;transform:rotate(180deg)}
+  .r{background:#e0343e}.a{background:#eab010}.v{background:#25a04a}.z{background:#2266d6}.n{background:conic-gradient(#e0343e 25%,#2266d6 0 50%,#25a04a 0 75%,#eab010 0)}
+  .dorso{background:#17171f;font-size:12px;line-height:84px}
+  .dorso::before{background:#d92b36;transform:rotate(32deg)}
+  .dorso b{color:#ffd83d;font-style:italic;display:inline-block;transform:rotate(-24deg)}
+  .abanico .dorso{width:38px;height:58px;border-width:3px;font-size:9px;line-height:50px}
+  .abanico .dorso::before{top:7px;bottom:7px;left:3px;right:3px}
+  #mazo{cursor:default;box-shadow:3px 3px 0 #ccc,6px 6px 0 #999,9px 11px 12px #0009}
+  #mazo:enabled{cursor:pointer;outline:3px solid #ffd35a}
+  .cae{animation:cae .35s ease-out}
+  @keyframes cae{from{transform:translateY(-60px) rotate(-40deg) scale(1.5);opacity:0}}
+  .aro{position:absolute;inset:-14px;border-radius:50%;border:5px solid;pointer-events:none}
+  #mia{position:absolute;left:0;right:0;top:395px;height:130px;display:flex;justify-content:center;align-items:flex-end;padding:0 40px}
+  #mia button{cursor:pointer;margin-right:-14px;transform-origin:50% 150%;transition:transform .15s}
+  #mia button:enabled:hover{transform:translateY(-24px) scale(1.12)!important;z-index:9}
+  #mia button:disabled{filter:brightness(.55);cursor:default}
+  #yo{position:absolute;left:0;right:0;top:530px}
+  .btn{font-size:14px;font-weight:700;padding:9px 16px;margin:5px;border:0;border-radius:20px;background:#fff;color:#29183a;cursor:pointer;box-shadow:0 4px 0 #0006}
+  .btn:active{transform:translateY(3px);box-shadow:0 1px 0 #0006}
+  .color{color:#fff}
+  #grito{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%) rotate(-8deg);font:900 64px system-ui;color:#ffd83d;-webkit-text-stroke:3px #a5121f;pointer-events:none;z-index:20;opacity:0;white-space:nowrap}
+  #grito.ver{animation:grito 1.8s}
+  @keyframes grito{0%{transform:translate(-50%,-50%) scale(.2);opacity:0}20%{transform:translate(-50%,-50%) scale(1.2) rotate(-8deg);opacity:1}80%{opacity:1}100%{opacity:0}}
+  .confeti{position:fixed;top:-12px;width:9px;height:14px;animation:caer linear forwards;z-index:15}
+  @keyframes caer{to{transform:translateY(105vh) rotate(720deg)}}
 </style>
 </head>
 <body>
-<h1>Mesa de cartas UNO</h1>
-<div id="jugadores"></div>
-<div id="info">Conectando...</div>
-<div id="centro"></div>
-<div id="mano"></div>
+<div id="sala">
+  <div id="mesa"></div>
+  <div id="rivales"></div>
+  <div id="centro"></div>
+  <div id="info">Conectando...</div>
+  <div id="mia"></div>
+  <div id="yo"></div>
+</div>
 <div id="acciones"></div>
+<div id="grito"></div>
 <script>
 const COLORES = {r: "rojo", a: "amarillo", v: "verde", z: "azul"};
+const HEX = {r: "#e0343e", a: "#eab010", v: "#25a04a", z: "#2266d6"};
+const ROPA = ["#e0584f", "#4c8be0", "#43ab6a", "#b56ad6", "#e8973a", "#3bb6bd"];
+const PIEL = ["#f1c9a5", "#c68e68", "#e0ac84", "#a8744f", "#f6d7bd", "#d49b73"];
+const PELO = ["#2b1c14", "#6b4226", "#141414", "#a8642a", "#4a2f22", "#d9b45c"];
 const mesa = location.hash.slice(1) || "unoMesa1";
 const yo = {id: Math.random().toString(36).slice(2, 9), nombre: "Tú"};
-let estado = null, enLinea = false, pendiente = null;
+let estado = null, enLinea = false, pendiente = null, ultimaPila = "", ultimoMensaje = "", fiesta = false;
 
+// ---------------------------------------------------------------- reglas
 function mazoNuevo() {
   const m = [];
   for (const c of "ravz") {
@@ -87,63 +134,138 @@ function turnoBot(e) {
   jugar(e, i, [..."ravz"].sort((a, b) => cuenta(b) - cuenta(a))[0]);
 }
 
+// ---------------------------------------------------------------- pantalla
 function guardar(e) {
   estado = e;
   if (enLinea) WA.state.saveVariable(mesa, JSON.stringify(e)).catch(console.error);
   pintar();
 }
+const $ = id => document.getElementById(id);
 const el = (tag, props, padre) => { const n = Object.assign(document.createElement(tag), props); padre.appendChild(n); return n; };
+const simbolo = v => v === "S" ? "⊘" : v === "R" ? "⇄" : v === "C" ? "★" : v;
 function carta(c, padre, alPulsar, activa) {
-  const v = c.slice(1);
-  return el(alPulsar ? "button" : "span", {className: "carta " + c[0], textContent: v === "S" ? "⊘" : v === "R" ? "⇄" : v === "C" ? "★" : v,
-    onclick: alPulsar, disabled: alPulsar ? !activa : false}, padre);
+  const n = el(alPulsar ? "button" : "span", {className: "carta " + c[0]}, padre), s = simbolo(c.slice(1));
+  for (const [t, x] of [["small", s], ["b", s], ["small", s]]) el(t, {textContent: x}, n);
+  if (alPulsar) { n.onclick = alPulsar; n.disabled = !activa; }
+  return n;
 }
-const boton = (t, f) => el("button", {className: "btn", textContent: t, onclick: f}, document.getElementById("acciones"));
+function dorso(padre, tag = "span") {
+  const n = el(tag, {className: "carta dorso"}, padre);
+  el("b", {textContent: "UNO"}, n);
+  return n;
+}
+function silueta(k, bot) {
+  const ojos = bot ? '<rect x="29" y="27" width="8" height="6" fill="#5ff"/><rect x="43" y="27" width="8" height="6" fill="#5ff"/><rect x="38" y="2" width="4" height="10" fill="#aab"/><circle cx="40" cy="3" r="4" fill="#f55"/>'
+    : '<circle cx="33" cy="30" r="2.6" fill="#222"/><circle cx="47" cy="30" r="2.6" fill="#222"/><path d="M34 40 Q40 44 46 40" stroke="#7a3b2e" stroke-width="2" fill="none"/>';
+  const cabeza = bot ? '<rect x="22" y="12" width="36" height="36" rx="8" fill="#c3c8d6"/>'
+    : `<circle cx="40" cy="28" r="19" fill="${PIEL[k]}"/><path d="M20 28 Q18 6 40 7 Q63 6 60 29 Q54 15 42 17 Q30 20 20 28Z" fill="${PELO[k]}"/>`;
+  return `<svg class="silueta" width="80" height="78" viewBox="0 0 80 78"><path d="M6 78 Q8 48 40 47 Q72 48 74 78Z" fill="${ROPA[k]}"/><path d="M30 49 L40 62 L50 49Z" fill="#fff5"/>${cabeza}${ojos}</svg>`;
+}
+function rival(j, k, x, y, cartas, turno) {
+  const d = el("div", {className: "jugador" + (turno ? " turno" : "")}, $("rivales"));
+  d.style.left = x + "%"; d.style.top = y + "px";
+  d.innerHTML = silueta(k, j.bot);
+  const a = el("div", {className: "abanico"}, d), n = Math.min(cartas, 10), ancho = Math.min(80, n * 13);
+  for (let i = 0; i < n; i++) {
+    const t = n > 1 ? i / (n - 1) - .5 : 0;
+    dorso(a).style.transform = `translateX(${t * ancho}px) rotate(${t * 46}deg)`;
+  }
+  if (cartas) for (const lado of [-1, 1]) {
+    const h = el("span", {className: "mano-dedos"}, a);
+    h.style.left = `calc(50% + ${lado * (ancho / 2 + 6) - 11}px)`;
+    h.style.background = j.bot ? "#aab0c0" : PIEL[k];
+    h.style.transform = `rotate(${-lado * 25}deg)`;
+  }
+  el("span", {className: "nombre", textContent: j.nombre + (cartas ? " · " + cartas : "")}, d);
+}
+const boton = (t, f, padre) => el("button", {className: "btn", textContent: t, onclick: f}, padre || $("acciones"));
+function grito(t) { const g = $("grito"); g.textContent = t; g.classList.remove("ver"); void g.offsetWidth; g.classList.add("ver"); }
+function confeti() {
+  for (let i = 0; i < 90; i++) {
+    const c = el("i", {className: "confeti"}, document.body);
+    c.style.left = Math.random() * 100 + "vw"; c.style.background = Object.values(HEX)[i % 4];
+    c.style.animationDuration = 2 + Math.random() * 2.5 + "s"; c.style.animationDelay = Math.random() + "s";
+    setTimeout(() => c.remove(), 6000);
+  }
+}
+const SITIOS = {1: [[50, 70]], 2: [[24, 95], [76, 95]], 3: [[14, 200], [50, 65], [86, 200]],
+  4: [[13, 230], [30, 78], [70, 78], [87, 230]], 5: [[12, 260], [18, 105], [50, 62], [82, 105], [88, 260]]};
 
 function pintar() {
-  const e = estado, $ = id => { const n = document.getElementById(id); n.textContent = ""; return n; };
-  const js = $("jugadores"), info = $("info"), centro = $("centro"), mano = $("mano"); $("acciones");
+  const e = estado;
+  for (const id of ["rivales", "centro", "mia", "yo", "acciones"]) $(id).textContent = "";
   const dentro = e.jugadores.some(j => j.id === yo.id);
-  e.jugadores.forEach((j, i) => el("span", {textContent: j.nombre + (e.fase === "sala" ? "" : " (" + e.manos[j.id].length + ")"),
-    className: e.fase === "juego" && i === e.turno ? "turno" : ""}, js));
+  const mio = e.jugadores.findIndex(j => j.id === yo.id);
+  const orden = e.jugadores.map((_, i) => (i + Math.max(mio, 0)) % e.jugadores.length).filter(i => i !== mio);
+  const sitios = SITIOS[Math.min(orden.length, 5)] || [];
+  orden.slice(0, 5).forEach((i, p) => rival(e.jugadores[i], i % 6, sitios[p][0], sitios[p][1],
+    e.fase === "sala" ? 0 : e.manos[e.jugadores[i].id].length, e.fase === "juego" && i === e.turno));
+  // si solo miras y la mesa esta llena, el sexto jugador se sienta abajo
+  if (orden.length > 5) rival(e.jugadores[orden[5]], 5, 50, 440, e.manos[e.jugadores[orden[5]].id]?.length || 0, e.turno === orden[5]);
+
   if (e.fase === "sala") {
-    info.textContent = e.jugadores.length ? "Esperando para empezar" : "La mesa está libre";
+    $("info").textContent = e.jugadores.length ? "Esperando para empezar" : "La mesa está libre. ¡Siéntate!";
+    dorso($("centro"));
     if (!dentro && e.jugadores.length < 6) boton("Sentarme", () => { const n = copia(); n.jugadores.push({...yo}); guardar(n); });
     if (dentro && e.jugadores.length > 1) boton("Repartir cartas", () => { const n = copia(); repartir(n); guardar(n); });
-    if (dentro) boton("Jugar contra la computadora", () => {
-      const n = copia(); n.jugadores = [{...yo}, {id: "bot1", nombre: "PC 1", bot: true}, {id: "bot2", nombre: "PC 2", bot: true}];
-      repartir(n); guardar(n); });
+    if (dentro) [1, 3, 5].forEach(k => boton("Contra " + k + " PC", () => {
+      const n = copia(); n.jugadores = [{...yo}];
+      for (let i = 1; i <= k; i++) n.jugadores.push({id: "bot" + i, nombre: "PC " + i, bot: true});
+      repartir(n); guardar(n); }));
+    if (dentro) el("span", {className: "nombre", textContent: yo.nombre + " (tú)"}, $("yo"));
+    ultimaPila = ""; fiesta = false;
   } else {
     const miTurno = e.fase === "juego" && actual(e).id === yo.id;
-    info.textContent = (e.mensaje ? e.mensaje + ". " : "") + (e.fase === "fin" ? "" : miTurno ? "Tu turno" : "Turno de " + actual(e).nombre) +
-      " · Color: " + COLORES[e.color];
-    carta(e.pila[e.pila.length - 1], centro);
-    el("span", {className: "carta dorso", textContent: "UNO"}, centro);
-    if (dentro) e.manos[yo.id].forEach((c, i) => carta(c, mano, () => {
-      if (c[0] === "n") { pendiente = i; pintar(); return; }
-      const n = copia(); if (jugar(n, i)) guardar(n);
-    }, miTurno && sirve(e, c)));
+    $("info").textContent = (e.mensaje ? e.mensaje + ". " : "") + (e.fase === "fin" ? "" : miTurno ? "¡Tu turno!" : "Turno de " + actual(e).nombre) +
+      " · Color: " + COLORES[e.color] + (e.sentido > 0 ? " ↻" : " ↺");
+    const mazo = dorso($("centro"), "button"); mazo.id = "mazo"; mazo.title = "Robar carta";
+    mazo.disabled = !(miTurno && pendiente === null);
+    mazo.onclick = () => { const n = copia(); pasarRobando(n); guardar(n); };
+    const hueco = el("span", {}, $("centro")); hueco.style.position = "relative";
+    const arriba = carta(e.pila[e.pila.length - 1], hueco), clave = e.pila.length + arriba.textContent;
+    if (clave !== ultimaPila) arriba.classList.add("cae");
+    ultimaPila = clave;
+    el("span", {className: "aro"}, hueco).style.borderColor = HEX[e.color];
+    if (dentro) {
+      const mano = e.manos[yo.id], n = mano.length;
+      mano.forEach((c, i) => {
+        const b = carta(c, $("mia"), () => {
+          if (c[0] === "n") { pendiente = i; pintar(); return; }
+          const s = copia(); if (jugar(s, i)) guardar(s);
+        }, miTurno && sirve(e, c));
+        const t = n > 1 ? i / (n - 1) - .5 : 0;
+        b.style.transform = `rotate(${t * Math.min(34, n * 4)}deg) translateY(${t * t * 30}px)`;
+        if (n > 10) b.style.marginRight = -Math.min(46, 14 + (n - 10) * 3) + "px";
+      });
+      el("span", {className: "nombre", textContent: yo.nombre + " (tú) · " + n}, $("yo"));
+      $("yo").className = miTurno ? "turno" : "";
+    } else el("span", {className: "nombre", textContent: "Estás mirando la partida"}, $("yo"));
     if (miTurno && pendiente !== null) for (const k of "ravz") boton("Elegir " + COLORES[k], () => {
-      const n = copia(), i = pendiente; pendiente = null; if (jugar(n, i, k)) guardar(n); });
+      const n = copia(), i = pendiente; pendiente = null; if (jugar(n, i, k)) guardar(n); }).style.cssText = `background:${HEX[k]};color:#fff`;
     else if (miTurno) boton("Robar carta", () => { const n = copia(); pasarRobando(n); guardar(n); });
+    if (e.mensaje !== ultimoMensaje) {
+      if (e.fase === "fin") { grito(e.mensaje); if (!fiesta) confeti(); fiesta = true; }
+      else if (e.mensaje.includes("¡UNO!")) grito("¡UNO!");
+    }
+    ultimoMensaje = e.mensaje;
   }
-  boton("Reiniciar mesa", () => { pendiente = null; guardar(vacio()); });
+  boton(e.fase === "fin" ? "Nueva partida" : "Reiniciar mesa", () => { pendiente = null; guardar(vacio()); });
 }
 
 // Las computadoras las mueve el primer jugador humano de la mesa.
 setInterval(() => {
   if (!estado || estado.fase !== "juego" || !actual(estado).bot || estado.jugadores[0].id !== yo.id) return;
   const n = copia(); turnoBot(n); guardar(n);
-}, 900);
+}, 1100);
 
 function sinConexion(motivo) {
   if (estado) return;
-  estado = vacio(); pintar(); document.getElementById("info").textContent = motivo;
+  estado = vacio(); pintar(); $("info").textContent = motivo;
 }
 function leer(v) { try { const e = JSON.parse(v); return e && e.jugadores ? e : vacio(); } catch { return vacio(); } }
 
 if (location.search.includes("prueba")) {
-  // Autoprueba: muchas partidas completas entre computadoras.
+  // Autoprueba: partidas completas entre computadoras y una mesa de muestra.
   let terminadas = 0;
   for (let p = 0; p < 200; p++) {
     const e = vacio(); e.jugadores = [1, 2, 3].map(i => ({id: "b" + i, nombre: "B" + i})); repartir(e);
@@ -151,7 +273,8 @@ if (location.search.includes("prueba")) {
     const total = e.mazo.length + e.pila.length + Object.values(e.manos).reduce((s, m) => s + m.length, 0);
     if (e.fase === "fin" && total === 108) terminadas++;
   }
-  estado = vacio(); estado.jugadores = [{...yo}, {id: "x", nombre: "PC"}]; repartir(estado); pintar();
+  estado = vacio(); estado.jugadores = [{...yo}, ...["Ana", "Beto", "PC 1", "Carla", "Dani"].map((n, i) => ({id: "x" + i, nombre: n, bot: n.startsWith("PC")}))];
+  repartir(estado); pintar();
   document.title = "PRUEBA " + terminadas + "/200";
 } else {
   let origen = "https://play.workadventu.re";
