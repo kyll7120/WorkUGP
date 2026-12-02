@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Carreras</title>
+<style>
+  body{margin:0;background:#0c0f1a;color:#fff;font-family:system-ui,sans-serif;text-align:center;min-height:100vh}
+  h1{margin:6px;font-size:21px;letter-spacing:6px;color:#ffd35a}
+  canvas{width:min(97vw,800px);border-radius:10px;box-shadow:0 14px 24px #000a;touch-action:none}
+  #info{min-height:20px;font-weight:700;margin:4px}
+  .btn{font-size:14px;font-weight:700;padding:9px 15px;margin:4px;border:0;border-radius:20px;background:#fff;color:#141a33;cursor:pointer;box-shadow:0 4px 0 #0008}
+  #mandos button{font-size:22px;width:70px;height:48px;margin:3px;border:0;border-radius:12px;background:#ffffff22;color:#fff;touch-action:none;user-select:none}
+  #mesas{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:4px}
+  #mesas button{font-size:12px;border:2px solid #fff4;border-radius:14px;background:#0006;color:#fff;padding:5px 10px;cursor:pointer}
+  #mesas button.activa{background:#fff;color:#222;border-color:#ffd35a;font-weight:700}
+</style>
+</head>
+<body>
+<h1>CARRERAS</h1>
+<div id="mesas"></div>
+<div id="info">Conectando...</div>
+<canvas id="c" width="800" height="450"></canvas>
+<div id="acciones"></div>
+<div id="mandos"><button data-k="izq">◀</button><button data-k="freno">▼</button><button data-k="nitro">⚡</button><button data-k="der">▶</button></div>
+<p style="font-size:12px;opacity:.7;margin:4px">Flechas para girar y frenar; el carro acelera solo. Espacio: nitro. 3 vueltas.</p>
+<script>
+const MESAS = ["Casa UGP", "Plaza"], PREFIJO = "carreras", ABANDONO = 180000;
+const VUELTA = 40000, META = VUELTA * 3, VMAX = 2300, COLORES = ["#e0343e", "#2f7de0", "#f2b81f", "#31b45c"];
+const casa = location.hash.slice(1) || PREFIJO + "1";
+let mesa = casa, E = null, enLinea = false, num = -1;
+const yo = {id: Math.random().toString(36).slice(2, 9), nombre: "Tú"}, locales = {}, remotos = {};
+const $ = id => document.getElementById(id), g = $("c").getContext("2d");
+const teclas = {};
+let car = null, pcs = [], antes = 0, ultimoEnvio = 0;
+
+const vacio = () => ({t: 0, num: 0, jugadores: [], inicio: 0});
+const copia = e => JSON.parse(JSON.stringify(e));
+const curva = z => { const a = (z % VUELTA) / VUELTA * Math.PI * 2; return Math.sin(a * 3) * .8 + Math.sin(a * 7 + 1) * .55; };
+const nuevoCarro = x => ({z: 0, x, v: 0, nitro: 100, fin: 0});
+const crearPcs = n => Array.from({length: n}, (_, i) => ({...nuevoCarro([-.55, .55, 0][i % 3]), z: 120 + i * 90, tope: VMAX * (.84 + i * .045), fase: i * 2.1, nombre: "PC " + (i + 1), color: COLORES[(i + 1) % 4]}));
+
+function mover(c, dt, giro, freno, nitro, t) {
+  if (c.fin) { c.v = Math.max(0, c.v - 1500 * dt); c.z += c.v * dt; return; }
+  const turbo = nitro && c.nitro > 0 && !freno;
+  c.nitro = Math.max(0, Math.min(100, c.nitro + (turbo ? -40 : 5) * dt));
+  const fuera = Math.abs(c.x) > 1.05, tope = (c.tope || VMAX) * (turbo ? 1.4 : 1) * (fuera ? .4 : 1);
+  c.v += freno ? -2400 * dt : c.v < tope ? (turbo ? 1500 : 720) * dt : -1800 * dt;
+  c.v = Math.max(0, c.v);
+  const r = c.v / VMAX;
+  c.x += (giro * 1.9 - curva(c.z + 300) * r * 1.05) * r * dt;
+  c.x = Math.max(-1.7, Math.min(1.7, c.x));
+  c.z += c.v * dt;
+  if (c.z >= META) c.fin = t;
+}
+function pcGiro(c) {
+  const destino = Math.sin(c.z / 2300 + c.fase) * .6;
+  return Math.max(-1, Math.min(1, (destino - c.x) * 2.5 + curva(c.z + 300) * .55));
+}
+
+// ---------------------------------------------------------------- estado compartido
+function leer(v) { try { const e = JSON.parse(v); return e && e.jugadores ? e : vacio(); } catch { return vacio(); } }
+const traer = m => enLinea ? leer(WA.state.loadVariable(m)) : (locales[m] || vacio());
+const abandonada = e => e.jugadores.length > 0 && Date.now() - (e.t || 0) > ABANDONO;
+function guardar(e) {
+  e.t = Date.now(); locales[mesa] = e;
+  if (enLinea) WA.state.saveVariable(mesa, JSON.stringify(e)).catch(console.error);
+  poner(e);
+}
+function poner(e) {
+  E = e;
+  if (e.num !== num) {
+    num = e.num; car = nuevoCarro(0); for (const k in remotos) delete remotos[k];
+    pcs = e.inicio && e.jugadores.length < 2 ? crearPcs(3) : [];
+  }
+  panel();
+}
+function ver(m) { mesa = m; num = -1; poner(traer(m)); }
+const sentado = () => E.jugadores.findIndex(j => j.id === yo.id);
+function leerRemoto(i) {
+  if (!enLinea) return remotos[i];
+  try {
+    const d = JSON.parse(WA.state.loadVariable(mesa + "_p" + i));
+    if (d.num !== E.num) return null;
+    if (!remotos[i] || remotos[i].s !== d.s) remotos[i] = {...d, visto: Date.now(), zv: remotos[i]?.zv ?? d.z, xv: remotos[i]?.xv ?? d.x};
+    return remotos[i];
+  } catch { return null; }
+}
+function corredores(dt) {
+  const l = [], s = sentado();
+  E.jugadores.forEach((j, i) => {
+    if (i === s) { l.push({...car, nombre: j.nombre, color: COLORES[i], mio: true}); return; }
+    const r = leerRemoto(i);
+    if (!r) { l.push({z: 0, x: -.6 + i * .4, v: 0, fin: 0, nombre: j.nombre, color: COLORES[i]}); return; }
+    const z = r.z + (r.fin ? 0 : r.v * Math.min(.6, (Date.now() - r.visto) / 1000));
+    r.zv += (z - r.zv) * Math.min(1, dt * 8); r.xv += (r.x - r.xv) * Math.min(1, dt * 8);
+    l.push({z: r.zv, x: r.xv, v: r.v, fin: r.fin, nombre: j.nombre, color: COLORES[i]});
+  });
+  return l.concat(pcs);
+}
+const orden = l => [...l].sort((a, b) => (a.fin || 1e15) - (b.fin || 1e15) || b.z - a.z);
+
+// ---------------------------------------------------------------- panel
+const el = (tag, props, padre) => { const n = Object.assign(document.createElement(tag), props); padre.appendChild(n); return n; };
+const boton = (t, f) => el("button", {className: "btn", textContent: t, onclick: f}, $("acciones"));
+function panel() {
+  $("mesas").textContent = ""; $("acciones").textContent = "";
+  MESAS.forEach((nombre, i) => {
+    const m = PREFIJO + (i + 1), e = m === mesa ? E : traer(m);
+    el("button", {textContent: nombre + (m === casa ? " (tu pista)" : "") + " · " + (e.jugadores.length ? e.jugadores.length + " corriendo" : "libre"),
+      className: m === mesa ? "activa" : "", onclick: () => ver(m)}, $("mesas"));
+  });
+  const s = sentado();
+  $("info").textContent = !E.jugadores.length ? "La pista está libre" : "Pilotos: " + E.jugadores.map(j => j.nombre).join(", ") + (E.inicio ? "" : " · esperando la salida");
+  if (s < 0 && mesa === casa && E.jugadores.length < 4 && !E.inicio) boton(E.jugadores.length ? "Unirme a la carrera" : "Tomar un carro", () => { const n = copia(E); n.jugadores.push({...yo}); guardar(n); });
+  if (s >= 0) {
+    if (!E.inicio) boton(E.jugadores.length > 1 ? "¡Correr!" : "Correr contra la PC", () => { const n = copia(E); n.num++; n.inicio = Date.now() + 4000; guardar(n); });
+    else boton("Reiniciar carrera", () => { const n = copia(E); n.num++; n.inicio = 0; guardar(n); });
+    boton("Bajarme", () => { const n = copia(E); n.jugadores.splice(s, 1); n.num++; n.inicio = 0; guardar(n.jugadores.length ? n : {...vacio(), num: n.num}); });
+  } else {
+    if (abandonada(E)) boton("Liberar pista abandonada", () => guardar({...vacio(), num: E.num + 1}));
+    if (E.inicio) el("div", {textContent: "Estás de espectador: ves al que va ganando", style: "font-size:13px;opacity:.8"}, $("acciones"));
+  }
+}
+
+// ---------------------------------------------------------------- dibujo pseudo 3D
+function trapecio(x1, y1, w1, x2, y2, w2, c) { g.fillStyle = c; g.beginPath(); g.moveTo(x1 - w1, y1); g.lineTo(x1 + w1, y1); g.lineTo(x2 + w2, y2); g.lineTo(x2 - w2, y2); g.fill(); }
+function auto(x, y, s, color, nombre, giro) {
+  const w = 150 * s, h = 76 * s;
+  if (w < 3) return;
+  g.fillStyle = "#0007"; g.beginPath(); g.ellipse(x, y, w * .62, h * .17, 0, 0, 7); g.fill();
+  g.fillStyle = "#14141a"; g.fillRect(x - w * .56, y - h * .38, w * .2, h * .4); g.fillRect(x + w * .36, y - h * .38, w * .2, h * .4);
+  g.fillStyle = color; g.beginPath(); g.roundRect(x - w / 2, y - h * .66, w, h * .55, h * .14); g.fill();
+  g.beginPath(); g.moveTo(x - w * .34, y - h * .62); g.lineTo(x - w * .23 + giro * w * .05, y - h); g.lineTo(x + w * .23 + giro * w * .05, y - h); g.lineTo(x + w * .34, y - h * .62); g.fill();
+  g.fillStyle = "#1b3148"; g.beginPath(); g.moveTo(x - w * .27, y - h * .64); g.lineTo(x - w * .19 + giro * w * .05, y - h * .93); g.lineTo(x + w * .19 + giro * w * .05, y - h * .93); g.lineTo(x + w * .27, y - h * .64); g.fill();
+  g.fillStyle = "#ff3b3b"; g.fillRect(x - w * .44, y - h * .52, w * .17, h * .11); g.fillRect(x + w * .27, y - h * .52, w * .17, h * .11);
+  g.fillStyle = "#eee"; g.fillRect(x - w * .13, y - h * .36, w * .26, h * .15);
+  if (nombre) { g.fillStyle = "#fff"; g.font = "bold " + Math.max(9, 15 * s) + "px system-ui"; g.textAlign = "center"; g.fillText(nombre, x, y - h - 6); }
+}
+function dibujar(l) {
+  const ancla = sentado() >= 0 ? l.find(c => c.mio) : orden(l)[0] || {z: 0, x: 0, v: 0};
+  const z = ancla.z, camx = ancla.x, HOR = 190;
+  const cielo = g.createLinearGradient(0, 0, 0, HOR); cielo.addColorStop(0, "#2b4a8f"); cielo.addColorStop(1, "#f3a76a");
+  g.fillStyle = cielo; g.fillRect(0, 0, 800, HOR);
+  const giroFondo = curva(z) * 40 + z / 90;
+  g.fillStyle = "#ffe08a"; g.beginPath(); g.arc(620 - curva(z) * 30, 80, 30, 0, 7); g.fill();
+  for (let k = 0; k < 9; k++) { const x = ((k * 140 - giroFondo) % 1260 + 1260) % 1260 - 220; g.fillStyle = k % 2 ? "#3b3f6b" : "#4b4a7a"; g.beginPath(); g.moveTo(x, HOR); g.lineTo(x + 120, HOR - 45 - k % 3 * 22); g.lineTo(x + 250, HOR); g.fill(); }
+  const SEG = 200, N = 60, puntos = [];
+  const base = z - (z % SEG);
+  let desvio = 0, pend = 0;
+  for (let i = 0; i <= N; i++) {
+    const zz = base + i * SEG, d = Math.max(60, zz - z + 330), s = 330 / d;
+    puntos.push({zz, d, s, x: 400 + desvio * s - camx * 330 * s, y: HOR + 250 * s, w: 340 * s});
+    pend += curva(zz) * 11; desvio += pend;
+  }
+  for (let i = N - 1; i >= 0; i--) {
+    const a = puntos[i], b = puntos[i + 1], par = Math.floor(a.zz / SEG) % 2;
+    g.fillStyle = par ? "#3f8f45" : "#37823d"; g.fillRect(0, b.y, 800, a.y - b.y + 1);
+    trapecio(a.x, a.y, a.w * 1.16, b.x, b.y, b.w * 1.16, par ? "#e8e8ee" : "#d6383f");
+    trapecio(a.x, a.y, a.w, b.x, b.y, b.w, par ? "#5a5d68" : "#53565f");
+    if (par) for (const k of [-.33, .33]) trapecio(a.x + a.w * k, a.y, a.w * .015, b.x + b.w * k, b.y, b.w * .015, "#f4f4f8");
+    if (a.zz % VUELTA < SEG) { for (let q = 0; q < 10; q++) trapecio(a.x - a.w + a.w * (q + .5) / 5, a.y, a.w / 10, b.x - b.w + b.w * (q + .5) / 5, b.y, b.w / 10, q % 2 ? "#111" : "#fff"); }
+    const idx = Math.floor(a.zz / SEG);
+    if (idx % 4 === 0) for (const lado of [-1, 1]) {
+      const tx = a.x + lado * a.w * (1.55 + (idx % 3) * .35), th = 230 * a.s;
+      g.fillStyle = "#6b4428"; g.fillRect(tx - 7 * a.s, a.y - th * .4, 14 * a.s, th * .4);
+      g.fillStyle = ["#1f6b3a", "#2f8a4a", "#c96f9c"][idx % 3 === 2 && lado > 0 ? 2 : idx % 2];
+      g.beginPath(); g.moveTo(tx - 55 * a.s, a.y - th * .3); g.lineTo(tx, a.y - th); g.lineTo(tx + 55 * a.s, a.y - th * .3); g.fill();
+    }
+  }
+  const otros = l.filter(c => c !== ancla && c.z - z > -150 && c.z - z < 9000).sort((a, b) => b.z - a.z);
+  for (const c of otros) {
+    const d = c.z - z + 330, s = 330 / Math.max(120, d);
+    const i = Math.max(0, Math.min(N - 1, Math.floor((c.z - base) / SEG))), a = puntos[i], b = puntos[i + 1], f = Math.max(0, Math.min(1, (c.z - a.zz) / SEG));
+    auto(a.x + (b.x - a.x) * f + c.x * (a.w + (b.w - a.w) * f), Math.min(448, HOR + 250 * s), s, c.color, c.nombre, 0);
+  }
+  if (l.length) auto(400, 440, 1, ancla.color || COLORES[0], sentado() >= 0 ? "" : ancla.nombre, (teclas.der ? 1 : 0) - (teclas.izq ? 1 : 0));
+  g.textAlign = "left"; g.font = "bold 15px system-ui";
+  g.fillStyle = "#0009"; g.fillRect(8, 8, 190, 26 + l.length * 20);
+  g.fillStyle = "#ffd35a"; g.fillText("Vuelta " + Math.min(3, Math.floor(Math.max(0, z) / VUELTA) + 1) + "/3", 18, 28);
+  orden(l).forEach((c, i) => { g.fillStyle = c.color; g.fillRect(18, 38 + i * 20, 10, 10); g.fillStyle = "#fff"; g.fillText((i + 1) + ". " + c.nombre + (c.fin ? " 🏁" : ""), 34, 48 + i * 20); });
+  if (sentado() >= 0) {
+    g.fillStyle = "#0009"; g.fillRect(620, 8, 172, 54);
+    g.fillStyle = "#fff"; g.font = "bold 22px system-ui"; g.fillText(Math.round(car.v / 12) + " km/h", 634, 32);
+    g.fillStyle = "#333"; g.fillRect(634, 42, 144, 11); g.fillStyle = "#37d0ff"; g.fillRect(634, 42, 1.44 * car.nitro, 11);
+  }
+  g.textAlign = "center"; g.fillStyle = "#fff";
+  const falta = E.inicio - Date.now();
+  if (!E.inicio) { g.font = "bold 28px system-ui"; g.fillText(E.jugadores.length ? "Esperando la salida" : "Toma un carro para correr", 400, 130); }
+  else if (falta > -900) { g.font = "bold 90px system-ui"; g.fillText(falta > 0 ? Math.min(3, Math.ceil(falta / 1000)) : "¡YA!", 400, 150); }
+  else if (sentado() >= 0 && car.fin) { g.font = "bold 44px system-ui"; g.fillText(orden(l)[0].mio ? "🏆 ¡GANASTE!" : "Llegaste en el puesto " + (orden(l).findIndex(c => c.mio) + 1), 400, 140); }
+}
+function paso(dt, ahora) {
+  const corre = E.inicio && ahora >= E.inicio, s = sentado();
+  if (corre) {
+    if (s >= 0) {
+      mover(car, dt, (teclas.der ? 1 : 0) - (teclas.izq ? 1 : 0), teclas.freno, teclas.nitro, ahora);
+      for (const o of corredores(0)) if (!o.mio && Math.abs(o.z - car.z) < 120 && Math.abs(o.x - car.x) < .38 && car.v > o.v) { car.v = Math.max(300, o.v * .75); car.x += car.x < o.x ? -.12 : .12; }
+    }
+    for (const p of pcs) mover(p, dt, pcGiro(p), false, false, ahora);
+  }
+  if (s >= 0 && enLinea && E.inicio && ahora - ultimoEnvio > 200) {
+    ultimoEnvio = ahora;
+    WA.state.saveVariable(mesa + "_p" + s, JSON.stringify({num: E.num, s: ahora, z: Math.round(car.z), x: +car.x.toFixed(2), v: Math.round(car.v), fin: car.fin})).catch(console.error);
+  }
+}
+function ciclo(t) {
+  const dt = Math.min(.05, (t - antes) / 1000 || 0); antes = t;
+  if (E) { paso(dt, Date.now()); dibujar(corredores(dt)); }
+  requestAnimationFrame(ciclo);
+}
+const MAPA = {ArrowLeft: "izq", ArrowRight: "der", ArrowDown: "freno", " ": "nitro", ArrowUp: "nitro"};
+addEventListener("keydown", e => { if (MAPA[e.key]) { e.preventDefault(); teclas[MAPA[e.key]] = true; } });
+addEventListener("keyup", e => { if (MAPA[e.key]) teclas[MAPA[e.key]] = false; });
+for (const b of $("mandos").children) { b.onpointerdown = () => teclas[b.dataset.k] = true; b.onpointerup = b.onpointerleave = b.onpointercancel = () => teclas[b.dataset.k] = false; }
+setInterval(() => { if (E && abandonada(E)) panel(); }, 15000);
+function sinConexion() { if (E) return; poner(vacio()); $("info").textContent = "Sin conexión con WorkAdventure: toma un carro y corre contra la PC"; }
+
+if (location.search.includes("prueba")) {
+  const l = crearPcs(3);
+  let t = 0;
+  while (t < 200 && !l.every(c => c.fin)) { t += 1 / 30; for (const c of l) mover(c, 1 / 30, pcGiro(c), false, false, t); }
+  const e = vacio(); e.num = 1; e.jugadores = [{...yo}]; e.inicio = Date.now() - 20000; poner(e); car.z = 9000; car.v = 1900; pcs.forEach((p, i) => { p.z = 9400 + i * 700; p.v = 1800; });
+  document.title = "PRUEBA llegan " + l.filter(c => c.fin).length + "/3 en " + Math.round(t) + "s";
+} else {
+  let origen = "https://play.workadventu.re";
+  try { if (document.referrer) origen = new URL(document.referrer).origin; } catch {}
+  const s = document.createElement("script");
+  s.src = origen + "/iframe_api.js"; s.onerror = sinConexion;
+  s.onload = () => WA.onInit().then(() => {
+    if (WA.player.playerId !== undefined) yo.id = "j" + WA.player.playerId;
+    yo.nombre = WA.player.name || "Jugador"; enLinea = true; poner(traer(mesa));
+    MESAS.forEach((_, i) => WA.state.onVariableChange(PREFIJO + (i + 1)).subscribe(v => { if (PREFIJO + (i + 1) === mesa) poner(leer(v)); else panel(); }));
+  });
+  document.head.appendChild(s); setTimeout(sinConexion, 5000);
+}
+requestAnimationFrame(ciclo);
+</script>
+</body>
+</html>

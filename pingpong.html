@@ -7,7 +7,7 @@
 <style>
   body{margin:0;background:radial-gradient(circle at 50% 20%,#173a5c,#07121f 75%);color:#fff;font-family:system-ui,sans-serif;text-align:center;min-height:100vh}
   h1{margin:8px;font-size:22px;letter-spacing:6px;color:#ffd35a}
-  canvas{width:min(96vw,840px);touch-action:none;cursor:ns-resize;filter:drop-shadow(0 14px 18px #000a)}
+  canvas{width:min(96vw,840px);touch-action:none;cursor:ew-resize;filter:drop-shadow(0 14px 18px #000a)}
   #info{min-height:22px;font-weight:700;margin:6px}
   #jug span{display:inline-block;background:#0006;border-radius:20px;padding:5px 12px;margin:3px;font-size:13px}
   #jug span.turno{background:#ffd35a;color:#222;font-weight:700}
@@ -24,7 +24,7 @@
 <div id="info">Conectando...</div>
 <canvas id="c" width="840" height="470"></canvas>
 <div id="acciones"></div>
-<p style="font-size:12px;opacity:.7">Mueve la paleta con el ratón, el dedo o las flechas. Haz clic para sacar. Gana quien llegue a 11 con 2 de ventaja.<br>En dobles, los compañeros se turnan para golpear.</p>
+<p style="font-size:12px;opacity:.7">Mueve la paleta con el ratón, el dedo o las flechas ◀ ▶. Haz clic para sacar. Gana quien llegue a 11 con 2 de ventaja.<br><b>Efecto:</b> mueve rápido la paleta justo al golpear y la pelota saldrá curvada.<br>En dobles, los compañeros se turnan para golpear.</p>
 <script>
 const W = 800, H = 430, M = 20, PALA = 84, R = 9, X = [34, W - 34];
 const MESAS = ["Phoenix", "Plaza"], PREFIJO = "pingpong", ABANDONO = 180000;
@@ -32,6 +32,7 @@ const casa = location.hash.slice(1) || PREFIJO + "1";
 let mesa = casa, E = null, enLinea = false, bola = null, visto = -1, enviada = false;
 const yo = {id: Math.random().toString(36).slice(2, 9), nombre: "Tú"};
 const palas = {}, locales = {};
+let velPala = 0, previaY = H / 2, giroBola = 0;
 let miY = H / 2, botY = H / 2, botError = 0, flecha = 0, ultimoEnvio = 0, yEnviada = -99;
 const lienzo = document.getElementById("c"), g = lienzo.getContext("2d");
 const $ = id => document.getElementById(id);
@@ -53,11 +54,12 @@ function sacar(e) {
   s.golpes[k]++;
   return s;
 }
-function golpe(e, b, k, y) {
+function golpe(e, b, k, y, vp = 0) {
   const s = copia(e), desvio = Math.max(-1, Math.min(1, (b.y - y) / (PALA / 2 + R)));
   const v = Math.min(760, Math.hypot(b.vx, b.vy) * 1.06 + 8), ang = desvio * 1.0, dir = k === 0 ? 1 : -1;
   s.num++; s.golpes[k]++;
-  s.bola = {x: X[k] + dir * 14, y: b.y, vx: dir * Math.cos(ang) * v, vy: Math.sin(ang) * v};
+  const efecto = Math.max(-420, Math.min(420, vp * .75));       // mover la paleta al golpear da efecto
+  s.bola = {x: X[k] + dir * 14, y: b.y, vx: dir * Math.cos(ang) * v, vy: Math.sin(ang) * v - efecto * .35, s: efecto};
   return s;
 }
 function punto(e, perdedor) {
@@ -68,9 +70,10 @@ function punto(e, perdedor) {
   return s;
 }
 function avanzar(b, dt) {
+  b.vy += (b.s || 0) * dt;                                  // el efecto curva la trayectoria
   b.x += b.vx * dt; b.y += b.vy * dt;
-  if (b.y < R) { b.y = 2 * R - b.y; b.vy = Math.abs(b.vy); }
-  if (b.y > H - R) { b.y = 2 * (H - R) - b.y; b.vy = -Math.abs(b.vy); }
+  if (b.y < R) { b.y = 2 * R - b.y; b.vy = Math.abs(b.vy) * .85; b.s = (b.s || 0) * .5; }
+  if (b.y > H - R) { b.y = 2 * (H - R) - b.y; b.vy = -Math.abs(b.vy) * .85; b.s = (b.s || 0) * .5; }
 }
 const llego = (b) => b.vx < 0 && b.x <= X[0] + 12 ? 0 : b.vx > 0 && b.x >= X[1] - 12 ? 1 : -1;
 function salir(e, id) {
@@ -131,11 +134,17 @@ function panel() {
   }
 }
 function intentarSaque() { if (E && E.fase === "saque" && activo(E, E.saque) === sentado()) guardar(sacar(E)); }
-function mover(ev) { const r = lienzo.getBoundingClientRect(); miY = Math.max(PALA / 2, Math.min(H - PALA / 2, (ev.clientY - r.top) * 470 / r.height - M)); }
+const lado = () => E && sentado() >= 0 ? equipo(sentado()) : 0;          // desde que extremo miro la mesa
+function mover(ev) {
+  const r = lienzo.getBoundingClientRect(), px = (ev.clientX - r.left) * 840 / r.width;
+  const u = (px - 420) / (ANCHO * escala(X[0]));
+  miY = Math.max(PALA / 2, Math.min(H - PALA / 2, H / 2 + (lado() ? -u : u)));
+}
 lienzo.onpointermove = mover;
-lienzo.onpointerdown = ev => { mover(ev); intentarSaque(); };
-addEventListener("keydown", e => { if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); flecha = e.key === "ArrowUp" ? -1 : 1; } if (e.key === " ") { e.preventDefault(); intentarSaque(); } });
-addEventListener("keyup", e => { if (e.key === "ArrowUp" || e.key === "ArrowDown") flecha = 0; });
+lienzo.onpointerdown = ev => { mover(ev); previaY = miY; intentarSaque(); };
+const FLECHAS = {ArrowLeft: -1, ArrowRight: 1};
+addEventListener("keydown", e => { if (FLECHAS[e.key]) { e.preventDefault(); flecha = FLECHAS[e.key] * (lado() ? -1 : 1); } if (e.key === " ") { e.preventDefault(); intentarSaque(); } });
+addEventListener("keyup", e => { if (FLECHAS[e.key]) flecha = 0; });
 
 function yDe(i) {
   const j = E.jugadores[i];
@@ -155,6 +164,7 @@ function logica(dt, t) {
   miY = Math.max(PALA / 2, Math.min(H - PALA / 2, miY + flecha * 460 * dt));
   const objetivo = bola && bola.vx > 0 ? bola.y + botError : H / 2;
   botY += Math.max(-320 * dt, Math.min(320 * dt, objetivo - botY));
+  velPala += ((miY - previaY) / Math.max(dt, .008) - velPala) * .35; previaY = miY;
   enviarPala(t);
   if (E.fase === "saque") {
     const i = activo(E, E.saque);
@@ -169,34 +179,67 @@ function logica(dt, t) {
   if (!controlo(i)) { bola.x = k ? X[1] - 12 : X[0] + 12; return; }   // espera la decision de quien golpea
   const y = yDe(i);
   enviada = true;
-  guardar(Math.abs(bola.y - y) <= PALA / 2 + R ? golpe(E, bola, k, y) : punto(E, k));
+  const vp = E.jugadores[i].bot ? (Math.random() - .5) * 420 : velPala;
+  guardar(Math.abs(bola.y - y) <= PALA / 2 + R ? golpe(E, bola, k, y, vp) : punto(E, k));
+}
+// camara detras de mi extremo de la mesa, en perspectiva
+const ANCHO = 1.45;
+const escala = x => 1 / (1 + Math.max(-60, x) / W * 1.15);
+function punto3d(x, y, z = 0) {                     // x: a lo largo, y: a lo ancho, z: altura
+  const l = lado(), d = l ? W - x : x, u = l ? H / 2 - y : y - H / 2, f = escala(d);
+  return [420 + u * ANCHO * f, -35 + 462 * f - z * f, f];
+}
+function cara(puntos, color) { g.fillStyle = color; g.beginPath(); puntos.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill(); }
+function raya(a, b, color, ancho) { g.strokeStyle = color; g.lineWidth = ancho; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); }
+function altura(b) {                                // vuela, rebota en el lado rival y sube a la paleta
+  const p = Math.max(0, Math.min(1, (b.vx > 0 ? b.x - X[0] : X[1] - b.x) / (X[1] - X[0])));
+  if (p < .66) { const q = p / .66; return 45 * (1 - q) + 115 * Math.sin(Math.PI * q); }
+  return 85 * Math.sin(Math.PI * (p - .66) / .34 * .72);
+}
+function paleta(k) {
+  const i = activo(E, k);
+  if (i < 0) return;
+  const [x, y, f] = punto3d(X[k], yDe(i), 38), r = PALA * ANCHO * f / 2;
+  const sombra = punto3d(X[k], yDe(i)); g.fillStyle = "#0005"; g.beginPath(); g.ellipse(sombra[0], sombra[1], r, r * .22, 0, 0, 7); g.fill();
+  g.fillStyle = "#b98a55"; g.fillRect(x - 7 * f, y + r * .5, 14 * f, 40 * f);
+  g.fillStyle = "#6b4a28"; g.beginPath(); g.ellipse(x, y, r + 3 * f, r * .72 + 3 * f, 0, 0, 7); g.fill();
+  const l = g.createRadialGradient(x - r * .3, y - r * .3, 2, x, y, r);
+  l.addColorStop(0, k ? "#5a6072" : "#ff7a80"); l.addColorStop(1, k ? "#14161e" : "#b8202a");
+  g.globalAlpha = k === lado() ? .82 : 1; g.fillStyle = l; g.beginPath(); g.ellipse(x, y, r, r * .72, 0, 0, 7); g.fill(); g.globalAlpha = 1;
+  g.fillStyle = "#fff"; g.font = "bold " + Math.round(10 + 8 * f) + "px system-ui"; g.textAlign = "center"; g.fillText(E.jugadores[i].nombre, x, y - r * .72 - 8);
 }
 function dibujar() {
-  g.fillStyle = "#0b1a2a"; g.fillRect(0, 0, 840, 470);
-  g.fillStyle = "#10314f"; g.fillRect(M - 8, M + 8, W + 16, H + 8);
-  const f = g.createLinearGradient(0, M, 0, H + M); f.addColorStop(0, "#2d8fd6"); f.addColorStop(1, "#17619c");
-  g.fillStyle = f; g.fillRect(M, M, W, H);
-  g.strokeStyle = "#fff"; g.lineWidth = 4; g.strokeRect(M + 3, M + 3, W - 6, H - 6);
-  g.lineWidth = 2; g.beginPath(); g.moveTo(M, M + H / 2); g.lineTo(M + W, M + H / 2); g.stroke();
-  g.fillStyle = "#0006"; g.fillRect(M + W / 2 - 2, M - 8, 12, H + 22); g.fillStyle = "#e8eef5"; g.fillRect(M + W / 2 - 4, M - 12, 8, H + 22);
-  g.fillStyle = "#ffffff55"; g.font = "bold 110px system-ui"; g.textAlign = "center";
-  g.fillText(E.marcador[0], M + W / 4, M + 130); g.fillText(E.marcador[1], M + 3 * W / 4, M + 130);
-  for (const k of [0, 1]) {
-    const i = activo(E, k);
-    if (i < 0) continue;
-    const x = M + X[k], y = M + yDe(i);
-    g.fillStyle = "#0006"; g.fillRect(x - 4, y - PALA / 2 + 6, 16, PALA);
-    g.fillStyle = k ? "#222630" : "#d8353d"; g.beginPath(); g.roundRect(x - 8, y - PALA / 2, 16, PALA, 8); g.fill();
-    g.fillStyle = "#ffffff55"; g.fillRect(x - 5, y - PALA / 2 + 6, 3, PALA - 12);
-    g.fillStyle = "#fff"; g.font = "bold 13px system-ui"; g.textAlign = k ? "right" : "left";
-    g.fillText(E.jugadores[i].nombre, x + (k ? 6 : -6), M + H - 12);
-  }
-  const b = bola || (E.fase === "saque" ? {x: E.saque ? X[1] - 18 : X[0] + 18, y: yDe(activo(E, E.saque))} : null);
-  if (b) {
-    g.fillStyle = "#0006"; g.beginPath(); g.arc(M + b.x + 7, M + b.y + 9, R - 1, 0, 7); g.fill();
-    const l = g.createRadialGradient(M + b.x - 3, M + b.y - 3, 1, M + b.x, M + b.y, R); l.addColorStop(0, "#fff"); l.addColorStop(1, "#ffb43a");
-    g.fillStyle = l; g.beginPath(); g.arc(M + b.x, M + b.y, R, 0, 7); g.fill();
-  }
+  const fondo = g.createLinearGradient(0, 0, 0, 470); fondo.addColorStop(0, "#050b14"); fondo.addColorStop(.45, "#14304c"); fondo.addColorStop(1, "#0a1420");
+  g.fillStyle = fondo; g.fillRect(0, 0, 840, 470);
+  g.fillStyle = "#ffffff10"; for (let k = 0; k < 5; k++) { g.beginPath(); g.ellipse(100 + k * 160, 20, 60, 12, 0, 0, 7); g.fill(); }
+  const lejos = lado() ? 0 : W, cerca = W - lejos;
+  for (const x of [cerca, lejos]) for (const y of [34, H - 34]) { const [a, b, f] = punto3d(x, y); g.fillStyle = "#141c28"; g.fillRect(a - 8 * f, b, 16 * f, 150 * f); }
+  const e = [punto3d(0, 0), punto3d(0, H), punto3d(W, H), punto3d(W, 0)];
+  for (const [i, j] of [[0, 1], [1, 2], [2, 3], [3, 0]]) cara([e[i], e[j], [e[j][0], e[j][1] + 18 * e[j][2]], [e[i][0], e[i][1] + 18 * e[i][2]]], "#0c3558");
+  const mesaColor = g.createLinearGradient(0, 160, 0, 430); mesaColor.addColorStop(0, "#155589"); mesaColor.addColorStop(1, "#2f94dc");
+  cara(e, mesaColor);
+  for (const [i, j] of [[0, 1], [1, 2], [2, 3], [3, 0]]) raya(e[i], e[j], "#fff", 3);
+  raya(punto3d(0, H / 2), punto3d(W, H / 2), "#ffffffaa", 2);
+  g.fillStyle = "#fff"; g.font = "bold 54px system-ui"; g.textAlign = "center";
+  g.fillText(E.marcador[lado()], 90, 70); g.fillText(E.marcador[1 - lado()], 750, 70);
+  g.font = "bold 13px system-ui"; g.fillText(sentado() >= 0 ? "TÚ" : "IZQUIERDA", 90, 92); g.fillText("RIVAL", 750, 92);
+  paleta(lado() ? 0 : 1);
+  const red = [punto3d(W / 2, -26, 0), punto3d(W / 2, H + 26, 0), punto3d(W / 2, H + 26, 48), punto3d(W / 2, -26, 48)];
+  const detras = bola && (lado() ? bola.x < W / 2 : bola.x > W / 2);
+  const pintarRed = () => { cara(red, "#dfe8f322"); for (let k = 0; k <= 30; k++) { const y = -26 + k * (H + 52) / 30; raya(punto3d(W / 2, y, 0), punto3d(W / 2, y, 48), "#ffffff55", 1); } raya(red[3], red[2], "#fff", 4); };
+  const pintarBola = () => {
+    const b = bola || (E.fase === "saque" ? {x: E.saque ? X[1] - 18 : X[0] + 18, y: yDe(activo(E, E.saque)), vx: E.saque ? -1 : 1} : null);
+    if (!b) return;
+    const z = bola ? altura(b) : 45, [sx, sy, f] = punto3d(b.x, b.y), [x, y] = punto3d(b.x, b.y, z + R), r = R * ANCHO * f * 1.15;
+    g.fillStyle = "#0007"; g.beginPath(); g.ellipse(sx, sy, r * (1.1 - z / 400), r * .4, 0, 0, 7); g.fill();
+    const l = g.createRadialGradient(x - r * .4, y - r * .4, 1, x, y, r); l.addColorStop(0, "#fff"); l.addColorStop(1, "#ff9c1f");
+    g.fillStyle = l; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+    giroBola += (b.s || 0) * .0009;
+    g.strokeStyle = "#b8620e"; g.lineWidth = 2; g.beginPath(); g.ellipse(x, y, r * .85, r * .3, giroBola, 0, 7); g.stroke();
+    if (Math.abs(b.s || 0) > 120) { g.fillStyle = "#ffe066"; g.font = "bold 15px system-ui"; g.fillText("¡EFECTO " + ((b.s > 0) !== !!lado() ? "↷" : "↶") + "!", 420, 135); }
+  };
+  if (detras) { pintarBola(); pintarRed(); } else { pintarRed(); pintarBola(); }
+  paleta(lado());
 }
 let antes = 0;
 function ciclo(t) {
@@ -229,7 +272,11 @@ if (location.search.includes("prueba")) {
   }
   const e = vacio(); e.jugadores = [{...yo}, {id: "pc", nombre: "PC", bot: true}];
   poner(nuevoPartido(e)); E.marcador = [4, 3]; guardar(sacar(E));
-  document.title = "PRUEBA " + bien + "/40";
+  const recta = {x: 100, y: 200, vx: 300, vy: 0}, curva = golpe(E, recta, 0, 200, 600).bola, sin = golpe(E, recta, 0, 200, 0).bola;
+  const c1 = {...curva}, c2 = {...sin}; for (let k = 0; k < 60; k++) { avanzar(c1, 1 / 60); avanzar(c2, 1 / 60); }
+  const conEfecto = Math.abs(c1.y - c2.y) > 40;
+  for (let k = 0; k < 22; k++) avanzar(bola, 1 / 60);
+  document.title = "PRUEBA " + bien + "/40 efecto " + conEfecto;
 } else {
   let origen = "https://play.workadventu.re";
   try { if (document.referrer) origen = new URL(document.referrer).origin; } catch {}
