@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Peleles UGP</title>
+<style>
+  [hidden]{display:none!important}
+  html,body{margin:0;height:100%;overflow:hidden;background:#7ec8ff;color:#fff;font:13px system-ui,sans-serif;user-select:none}
+  canvas{display:block;width:100%;height:100%;touch-action:none}
+  button{font:800 13px system-ui;border:0;border-radius:18px;padding:9px 13px;margin:2px;background:#fff;color:#231a4a;cursor:pointer;box-shadow:0 3px 0 #0005}
+  button.o{background:#ffd23f}button.r{background:#ff5470;color:#fff}button.v{background:#4ee07a}
+  #tabla{position:absolute;top:6px;left:6px;background:#1c1440cc;border-radius:12px;padding:6px 10px;font-size:12px;max-width:190px}
+  #cartel{position:absolute;top:8px;left:50%;transform:translateX(-50%);font:900 18px system-ui;text-shadow:0 2px 0 #0008;text-align:center;pointer-events:none;width:60%}
+  #noticias{position:absolute;top:6px;right:6px;text-align:right;font:800 12px system-ui;text-shadow:0 1px 3px #000;pointer-events:none;max-width:45%}
+  #grande{position:absolute;top:32%;width:100%;text-align:center;font:900 30px system-ui;color:#ffe45e;text-shadow:0 4px 0 #8a1c5a,0 0 14px #000a;pointer-events:none}
+  #acc{position:absolute;right:8px;bottom:8px;text-align:right;max-width:62%}#acc button{min-width:78px;height:44px}
+  #pad{position:absolute;left:8px;bottom:8px;display:grid;grid-template-columns:repeat(3,46px);gap:3px}#pad button{height:42px;margin:0;background:#ffffff88;touch-action:none}
+  #menu{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:#1c1440b8;padding:10px}
+  #menu h1{margin:4px;font-size:38px;color:#ffd23f;text-shadow:0 5px 0 #8a1c5a;transform:rotate(-3deg)}
+</style>
+</head>
+<body>
+<canvas id="esc"></canvas>
+<div id="tabla" hidden></div><div id="cartel"></div><div id="noticias"></div><div id="grande"></div>
+<div id="pad" hidden><span></span><button data-k="w">▲</button><span></span><button data-k="a">◀</button><button data-k="s">▼</button><button data-k="d">▶</button></div>
+<div id="acc" hidden><button data-a="saltar" class="v">⤴ Saltar<br><small>espacio</small></button><button data-a="golpe" class="r">👊 Golpe<br><small>J</small></button><br><button data-a="agarrar" class="o">🤼 Agarrar<br><small>K</small></button><button data-a="cabeza">🗿 Cabezazo<br><small>L</small></button></div>
+<div id="menu"><h1>PELELES UGP</h1><p>Empuja, agarra y lanza a los demás al vacío.<br>Sin límite de jugadores.</p><button class="o" data-a="entrar" style="font-size:18px">▶ ¡A pelear!</button>
+  <p id="red">Modo práctica con muñecos de la PC</p>
+  <p style="opacity:.85">WASD o flechas: moverte · Espacio: saltar (dos veces)<br>J o clic: golpe (en el aire, patada voladora) · K: agarrar y lanzar · L: cabezazo<br>Si te agarran, ¡machaca el espacio!</p></div>
+<script type="module">
+// ================================================================ MUNDO (sin graficos: se puede probar solo)
+const G = 26, BORDE = -14;
+const COLORES = [0xff5470, 0x3da5ff, 0x4ee07a, 0xffd23f, 0xb07cff, 0xff8c3d, 0x35dbd0, 0xff8ad8, 0xa7e22e, 0xf4f4f4];
+const NOMBRES = ["Don Churro", "Doña Pupusa", "Chepe Loco", "La Licha", "Neto Panza", "Tía Meches", "El Chino", "Moncho"];
+const losas = [];                                              // cada losa mide 2x2 y su techo esta a la altura 0
+const poner = (x, z, zona, color) => { if (!losas.some(l => l.x === x && l.z === z)) losas.push({x, z, zona, color}); };
+for (let x = -10; x <= 10; x += 2) for (let z = -10; z <= 10; z += 2) if (x * x + z * z <= 108) poner(x, z, "centro", (x + z) % 4 ? 0xe9d3a6 : 0xd9bd85);
+for (let x = -26; x <= -20; x += 2) for (let z = -6; z <= 4; z += 2) poner(x, z, "phoenix", (x + z) % 4 ? 0xb4513c : 0x9c4232);
+for (let x = 20; x <= 26; x += 2) for (let z = -4; z <= 6; z += 2) poner(x, z, "mega", (x + z) % 4 ? 0xdff4f5 : 0xbfe0e4);
+for (let x = -18; x <= -12; x += 2) poner(x, 0, "puente", 0x9a6a3a);
+for (let x = 12; x <= 18; x += 2) poner(x, 0, "puente", 0x9a6a3a);
+for (let z = -20; z <= -12; z += 2) poner(0, z, "puente", 0x9a6a3a);
+for (let x = -2; x <= 2; x += 2) for (let z = -26; z <= -22; z += 2) poner(x, z, "bonus", 0xc9a0ff);
+const TRAMPOLIN = {x: -24, z: -4};
+const CICLO = 100;                                             // segundos: el borde se cae y despues vuelve
+const orilla = l => l.zona === "centro" && l.x * l.x + l.z * l.z > 58;
+function estadoLosa(l, t) {                                    // 0 firme, 1 temblando, 2 caida
+  if (!orilla(l)) return 0;
+  const f = t % CICLO, cae = 55 + ((l.x * 7 + l.z * 13 + 400) % 17);
+  return f < cae - 3 ? 0 : f < cae ? 1 : f < 92 ? 2 : 0;
+}
+const losaEn = (x, z, t, m = 0) => losas.find(l => Math.abs(x - l.x) <= 1 + m && Math.abs(z - l.z) <= 1 + m && estadoLosa(l, t) < 2);
+const EVENTOS = [null, ["🌙 ¡GRAVEDAD LUNAR!", "luna"], null, ["🎈 ¡CABEZONES!", "cabezon"], null, ["🧼 ¡PISO ENJABONADO!", "jabon"], null, ["🐜 ¡PELELES MINI!", "mini"]];
+const evento = t => (t % 25 < 14 ? EVENTOS[Math.floor(t / 25) % EVENTOS.length] : null);
+const escoba = t => ({x: 0, z: 0, a: t * (.9 + .35 * Math.sin(t / 11)), largo: 7.4, activa: t % 40 > 12});
+function bolon(t) {                                            // una pelota gigante cruza de lado a lado
+  const f = t % 34;
+  if (f > 8) return null;
+  const sentido = Math.floor(t / 34) % 2 ? -1 : 1;
+  return {x: sentido * (-34 + f * 8.5), y: 1.7, z: 0, r: 1.7, s: sentido};
+}
+const cascaras = t => { const k = Math.floor(t / 15); return [0, 1, 2].map(i => { const a = (k * 2.4 + i * 2.1) % (Math.PI * 2), r = 3 + ((k * 3 + i * 5) % 5); return {x: Math.cos(a) * r, z: Math.sin(a) * r, id: k * 3 + i}; }); };
+
+const nuevo = (tk, nombre, color, bot) => ({tk, nombre, color, bot, x: 0, y: 4, z: 0, vx: 0, vy: 0, vz: 0, a: 0, mareo: 0, ko: 0, puntos: 0, muerto: 0, saltos: 2, golpeT: 9, golpeTipo: 0, enfria: 0,
+  agarrado: null, tiene: null, agarreT: 0, forcejeo: 0, ultimo: null, ultimoT: 0, resbalo: {}, suelo: false, ia: {}, visto: 0, sombrero: Math.abs([...tk].reduce((s, c) => s * 31 + c.charCodeAt(0) | 0, 7)) % 6});
+function renacer(p) {
+  const a = Math.random() * 6.28, r = 2 + Math.random() * 4;
+  Object.assign(p, {x: Math.cos(a) * r, y: 9, z: Math.sin(a) * r, vx: 0, vy: 0, vz: 0, mareo: 0, ko: 0, muerto: 0, saltos: 2, agarrado: null, tiene: null, forcejeo: 0, ultimo: null});
+}
+function crearMundo(miTk, enviar, avisar) {
+  const W = {gente: new Map(), t: 0, miTk, enviar, avisar};
+  W.mio = p => p.tk === miTk || (p.bot && W.anfitrion());
+  W.humanos = () => [...W.gente.values()].filter(p => !p.bot);
+  W.anfitrion = () => W.humanos().every(p => p.tk >= miTk);
+  return W;
+}
+function mandar(W, m) { const o = W.gente.get(m.a); if (o && W.mio(o)) aplicar(W, m); else W.enviar(m); }     // lo aplica el dueño del cuerpo afectado
+function aplicar(W, m) {
+  const p = W.gente.get(m.a);
+  if (!p || !W.mio(p) || p.muerto) return;
+  if (m.t === "golpe") {
+    if (p.agarrado) p.agarrado = null;
+    soltar(W, p);
+    p.mareo = Math.min(160, p.mareo + m.dano);
+    const k = 1 + p.mareo / 75;
+    p.vx += m.dx * k; p.vz += m.dz * k; p.vy = Math.max(p.vy, m.dy * (1 + p.mareo / 200)); p.suelo = false; p.saltos = 1;
+    if (p.mareo > 55 && Math.random() < p.mareo / 150 || m.dano >= 22) p.ko = Math.max(p.ko, .5 + p.mareo / 70);
+    else p.ko = Math.max(p.ko, .22);
+    p.ultimo = m.de; p.ultimoT = W.t;
+  } else if (m.t === "agarre") {
+    if (!p.agarrado) { soltar(W, p); p.agarrado = m.de; p.forcejeo = 0; p.agarreT = W.t; p.ultimo = m.de; p.ultimoT = W.t; }
+  } else if (m.t === "lanzar") {
+    if (p.agarrado === m.de) { p.agarrado = null; p.vx = m.dx; p.vy = m.dy; p.vz = m.dz; p.ko = 1 + p.mareo / 100; p.suelo = false; p.ultimo = m.de; p.ultimoT = W.t; }
+  } else if (m.t === "libre") { if (p.tiene === m.de) { p.tiene = null; p.ko = .6; } }
+  else if (m.t === "punto") p.puntos++;
+}
+function soltar(W, p) { if (p.tiene) { const v = p.tiene; p.tiene = null; mandar(W, {t: "lanzar", a: v, de: p.tk, dx: 0, dy: 3, dz: 0}); } }
+function frenteA(W, p, alcance) {
+  let mejor = null, d0 = alcance;
+  for (const o of W.gente.values()) {
+    if (o === p || o.muerto) continue;
+    const dx = o.x - p.x, dz = o.z - p.z, d = Math.hypot(dx, dz);
+    if (d < d0 && Math.abs(o.y - p.y) < 2.2 && (d < .8 || (dx * Math.sin(p.a) + dz * Math.cos(p.a)) / d > .35)) { mejor = o; d0 = d; }
+  }
+  return mejor;
+}
+function accion(W, p, que) {
+  if (p.muerto) return false;
+  if (p.agarrado) { if (que === "saltar" && ++p.forcejeo >= (p.ko > 0 ? 9 : 5)) { const g = p.agarrado; p.agarrado = null; p.vy = 7; p.ko = 0; mandar(W, {t: "libre", a: g, de: p.tk}); W.avisar({t: "pop", txt: "¡ME ZAFÉ!", x: p.x, y: p.y + 3, z: p.z, s: "boing"}); } return true; }
+  if (p.ko > 0) return false;
+  if (que === "saltar") { if (p.saltos <= 0) return false; p.vy = p.saltos === 2 ? 10 : 9; p.saltos--; p.suelo = false; W.avisar({t: "son", s: "salto", p}); return true; }
+  if (p.tiene) {                                               // cualquier boton lanza al que tienes cargado
+    const v = p.tiene; p.tiene = null; p.golpeT = 0; p.golpeTipo = 3; p.enfria = .5;
+    mandar(W, {t: "lanzar", a: v, de: p.tk, dx: Math.sin(p.a) * 14 + p.vx, dy: 9, dz: Math.cos(p.a) * 14 + p.vz});
+    W.avisar({t: "pop", txt: "¡A VOLAR!", x: p.x, y: p.y + 4, z: p.z, s: "lanzar", red: true}); return true;
+  }
+  if (p.enfria > 0) return false;
+  if (que === "agarrar") {
+    p.golpeT = 0; p.golpeTipo = 3; p.enfria = .55;
+    const o = frenteA(W, p, 2.5);
+    if (o && !o.agarrado) { p.tiene = o.tk; p.agarreT = W.t; mandar(W, {t: "agarre", a: o.tk, de: p.tk}); W.avisar({t: "pop", txt: "¡TE TENGO!", x: p.x, y: p.y + 4, z: p.z, s: "agarre", red: true}); }
+    return true;
+  }
+  const cabeza = que === "cabeza", patada = que === "golpe" && !p.suelo;
+  p.golpeT = 0; p.golpeTipo = cabeza ? 2 : patada ? 4 : 1; p.enfria = cabeza ? 1.1 : patada ? .8 : .33;
+  const sx = Math.sin(p.a), sz = Math.cos(p.a);
+  if (cabeza) { p.vx += sx * 9; p.vz += sz * 9; p.vy = Math.max(p.vy, 3.5); }
+  if (patada) { p.vx += sx * 8; p.vz += sz * 8; p.vy = Math.max(p.vy, 2); }
+  const o = frenteA(W, p, cabeza || patada ? 3.2 : 2.3);
+  if (o) {
+    const f = cabeza ? 12 : patada ? 11 : 6.5;
+    mandar(W, {t: "golpe", a: o.tk, de: p.tk, dx: sx * f, dz: sz * f, dy: cabeza ? 7 : patada ? 6 : 3.5, dano: cabeza ? 25 : patada ? 22 : 11});
+    const palabra = cabeza ? "¡COCOTAZO!" : patada ? "¡PATADÓN!" : ["¡PUM!", "¡ZAS!", "¡PLAF!", "¡TOMÁ!", "¡PAF!"][Math.floor(Math.random() * 5)];
+    W.avisar({t: "pop", txt: palabra, x: o.x, y: o.y + 2.8, z: o.z, s: cabeza ? "coco" : "pum", red: true});
+    if (cabeza) p.ko = .35;
+  } else W.avisar({t: "son", s: "aire", p});
+  return true;
+}
+function morir(W, p) {
+  p.muerto = 3.2; soltar(W, p); p.agarrado = null;
+  const quien = p.ultimo && W.t - p.ultimoT < 9 ? W.gente.get(p.ultimo) : null;
+  const frases = quien ? [`${quien.nombre} mandó a volar a ${p.nombre}`, `${p.nombre} probó el vacío gracias a ${quien.nombre}`, `${quien.nombre} despachó a ${p.nombre}`] : [`${p.nombre} se cayó solito 🤡`, `${p.nombre} quiso volar y no pudo`, `${p.nombre} olvidó dónde estaba el piso`];
+  if (quien) mandar(W, {t: "punto", a: quien.tk, de: p.tk});
+  W.avisar({t: "caida", txt: frases[Math.floor(Math.random() * frases.length)], p, red: true});
+}
+function bot(W, p, dt) {
+  const ia = p.ia;
+  if (p.agarrado) { if (Math.random() < dt * 3.5) accion(W, p, "saltar"); return {x: 0, z: 0}; }
+  if (!p.suelo && p.y < -.5 && p.saltos > 0) accion(W, p, "saltar");
+  let o = W.gente.get(ia.obj);
+  if (!o || o.muerto || o === p || (ia.cambia -= dt) < 0) { const l = [...W.gente.values()].filter(q => q !== p && !q.muerto).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)); o = l[Math.random() < .75 ? 0 : Math.floor(Math.random() * l.length)]; ia.obj = o?.tk; ia.cambia = 3 + Math.random() * 4; }
+  if (p.tiene) {                                               // lleva a su victima hacia la orilla y la lanza
+    const r = Math.hypot(p.x, p.z) || 1, d = {x: p.x / r, z: p.z / r};
+    if (!losaEn(p.x + d.x * 3, p.z + d.z * 3, W.t) || W.t - p.agarreT > 2.2) { p.a = Math.atan2(d.x, d.z); accion(W, p, "agarrar"); }
+    return d;
+  }
+  let d = {x: -p.x, z: -p.z};
+  if (o) d = {x: o.x - p.x, z: o.z - p.z};
+  const dist = Math.hypot(d.x, d.z) || 1; d = {x: d.x / dist, z: d.z / dist};
+  if (o && dist < 2.2 && Math.random() < dt * 3.2) { p.a = Math.atan2(d.x, d.z); accion(W, p, o.ko > 0 || Math.random() < .25 ? "agarrar" : Math.random() < .2 ? "cabeza" : "golpe"); }
+  if (p.suelo && !losaEn(p.x + d.x * 1.8, p.z + d.z * 1.8, W.t)) { if (Math.random() < .9) { const r = Math.hypot(p.x, p.z) || 1; d = {x: -p.x / r, z: -p.z / r}; } }
+  if (p.suelo && Math.random() < dt * .35) accion(W, p, "saltar");
+  const l = losaEn(p.x, p.z, W.t); if (l && estadoLosa(l, W.t) === 1) { const r = Math.hypot(p.x, p.z) || 1; d = {x: -p.x / r, z: -p.z / r}; }
+  return d;
+}
+function mover(W, p, mandos, dt) {
+  const ev = evento(W.t)?.[1];
+  p.golpeT += dt; p.enfria = Math.max(0, p.enfria - dt);
+  if (p.muerto) { p.muerto -= dt; p.vy -= G * dt; p.y = Math.max(-60, p.y + p.vy * dt); p.x += p.vx * dt; p.z += p.vz * dt; if (p.muerto <= 0) renacer(p); return; }
+  p.mareo = Math.max(0, p.mareo - dt * 3.5); p.ko = Math.max(0, p.ko - dt);
+  if (p.agarrado) {
+    const g = W.gente.get(p.agarrado);
+    if (!g || g.muerto || W.t - p.agarreT > 4.5) { p.agarrado = null; if (g) mandar(W, {t: "libre", a: g.tk, de: p.tk}); }
+    else { p.x = g.x; p.z = g.z; p.y = g.y + 2.35; p.vx = g.vx; p.vz = g.vz; p.vy = 0; p.suelo = false; return; }
+  }
+  if (p.tiene) { const v = W.gente.get(p.tiene); if (!v || v.muerto || W.t - p.agarreT > 4.6 || (W.t - p.agarreT > .8 && v.agarrado !== p.tk)) p.tiene = null; }
+  const manda = p.ko <= 0, n = Math.hypot(mandos.x, mandos.z), vmax = (p.tiene ? 5 : 7.6);
+  const agarre = !p.suelo ? 2.2 : ev === "jabon" ? 1.1 : p.ko > 0 ? 1.6 : 11;
+  if (manda && n > .1) { p.vx += (mandos.x / n * vmax - p.vx) * Math.min(1, agarre * dt); p.vz += (mandos.z / n * vmax - p.vz) * Math.min(1, agarre * dt); p.a = Math.atan2(mandos.x, mandos.z); }
+  else if (p.suelo) { const f = Math.max(0, 1 - agarre * dt); p.vx *= f; p.vz *= f; }
+  p.vy -= G * (ev === "luna" ? .42 : 1) * dt;
+  const antesY = p.y;
+  p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+  const losa = losaEn(p.x, p.z, W.t, .25);
+  p.suelo = false;
+  if (losa && p.y <= 0 && p.vy <= 0 && antesY > -.75) {
+    if (p.vy < -9) W.avisar({t: "son", s: "plaf", p});
+    p.y = 0; p.vy = p.ko > 0 && p.vy < -8 ? -p.vy * .35 : 0; p.suelo = true; p.saltos = 2;
+  }
+  if (p.suelo && Math.hypot(p.x - TRAMPOLIN.x, p.z - TRAMPOLIN.z) < 1.3) { p.vy = 19; p.suelo = false; p.saltos = 1; W.avisar({t: "pop", txt: "¡BOIIING!", x: p.x, y: 3, z: p.z, s: "boing"}); }
+  const e = escoba(W.t);
+  if (e.activa && p.y < 1 && p.y > -.5) {
+    const r = Math.hypot(p.x, p.z), da = Math.atan2(Math.sin(Math.atan2(p.x, p.z) - e.a), Math.cos(Math.atan2(p.x, p.z) - e.a));
+    const lado = Math.min(Math.abs(da), Math.PI - Math.abs(da));
+    if (r < e.largo && r > .6 && lado * r < .75 && (p.escobaT || 0) < W.t) { p.escobaT = W.t + .8; p.vx += Math.cos(e.a) * (Math.abs(da) < 1.6 ? 1 : -1) * 11; p.vz += -Math.sin(e.a) * (Math.abs(da) < 1.6 ? 1 : -1) * 11; p.vy = 8; p.ko = .9; W.avisar({t: "pop", txt: "¡ESCOBAZO!", x: p.x, y: 3, z: p.z, s: "coco"}); }
+  }
+  const b = bolon(W.t);
+  if (b && Math.hypot(p.x - b.x, p.z - b.z) < b.r + .6 && p.y < 3.4 && p.y > -1.5 && (p.bolaT || 0) < W.t) { p.bolaT = W.t + 1; p.vx = b.s * 16; p.vz += (p.z - b.z) * 5 + (Math.random() - .5) * 6; p.vy = 11; p.ko = 1.6; W.avisar({t: "pop", txt: "¡ATROPELLADO!", x: p.x, y: 4, z: p.z, s: "coco"}); }
+  if (p.suelo && p.ko <= 0 && n > .1) for (const c of cascaras(W.t)) if (!p.resbalo[c.id] && Math.hypot(p.x - c.x, p.z - c.z) < .75) { p.resbalo[c.id] = 1; p.ko = 1.5; p.vx *= 2; p.vz *= 2; p.vy = 6; p.suelo = false; soltar(W, p); W.avisar({t: "pop", txt: "¡RESBALÓN!", x: p.x, y: 3, z: p.z, s: "resbalon"}); }
+  for (const o of W.gente.values()) {                          // los cuerpos se empujan entre si
+    if (o === p || o.muerto || o.agarrado || p.tiene === o.tk) continue;
+    const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz);
+    if (d < 1.15 && Math.abs(p.y - o.y) < 1.5) { const k = (1.15 - d) * 16 * dt, ux = d > .01 ? dx / d : 1, uz = d > .01 ? dz / d : 0; p.vx += ux * k * 5; p.vz += uz * k * 5; p.x += ux * k * .25; p.z += uz * k * .25; }
+  }
+  if (p.y < BORDE) morir(W, p);
+}
+function paso(W, mandos, dt, t) {
+  W.t = t;
+  for (const p of [...W.gente.values()]) {
+    if (W.mio(p)) mover(W, p, p.bot ? bot(W, p, dt) : mandos, dt);
+    else {                                                     // cuerpos ajenos: se predicen entre mensajes
+      const r = p.meta; p.golpeT += dt;
+      if (r) { r.x += r.vx * dt; r.z += r.vz * dt; const k = Math.min(1, dt * 12); if (Math.hypot(r.x - p.x, r.z - p.z) > 8) { p.x = r.x; p.y = r.y; p.z = r.z; } p.x += (r.x - p.x) * k; p.y += (r.y - p.y) * k; p.z += (r.z - p.z) * k; }
+    }
+  }
+}
+function ajustarBots(W) {
+  if (!W.anfitrion()) return;
+  const quiero = Math.max(0, 6 - W.humanos().length), hay = [...W.gente.values()].filter(p => p.bot);
+  for (let i = hay.length; i < quiero; i++) { let k = 0; while (W.gente.has("~b" + k)) k++; const p = nuevo("~b" + k, NOMBRES[k % NOMBRES.length], COLORES[(k + 1) % COLORES.length], true); renacer(p); W.gente.set(p.tk, p); }
+  for (const p of hay.slice(quiero)) W.gente.delete(p.tk);
+}
+const CAMPOS = ["x", "y", "z", "vx", "vy", "vz", "a", "mareo", "ko", "puntos", "muerto", "golpeT", "golpeTipo"];
+const empacar = p => [p.tk, p.nombre, p.color, p.bot ? 1 : 0, p.agarrado, p.tiene, ...CAMPOS.map(c => Math.round(p[c] * 100) / 100)];
+function recibir(W, m, ahora) {
+  if (!m || m.o === W.miTk) return;
+  if (Array.isArray(m.p)) for (const f of m.p.slice(0, 12)) {
+    const [tk, nombre, color, esBot, agarrado, tiene, ...n] = f;
+    if (typeof tk !== "string" || tk === W.miTk || n.length !== CAMPOS.length || !n.every(Number.isFinite)) continue;
+    if (esBot && W.anfitrion() && m.o > W.miTk) continue;
+    let p = W.gente.get(tk);
+    if (!p) { p = nuevo(tk, String(nombre).slice(0, 18), color >>> 0, !!esBot); W.gente.set(tk, p); CAMPOS.forEach((c, i) => p[c] = n[i]); }
+    p.agarrado = agarrado; p.tiene = tiene; p.visto = ahora;
+    const v = Object.fromEntries(CAMPOS.map((c, i) => [c, n[i]]));
+    p.meta = {x: v.x, y: v.y, z: v.z, vx: v.vx, vz: v.vz};
+    for (const c of ["vx", "vy", "vz", "a", "mareo", "ko", "puntos", "muerto", "golpeTipo"]) p[c] = v[c];
+    if (Math.abs(p.golpeT - v.golpeT) > .25) p.golpeT = v.golpeT;
+  }
+  if (m.m && Number.isFinite(m.m.dx ?? 0) && Number.isFinite(m.m.dz ?? 0) && Number.isFinite(m.m.dy ?? 0)) aplicar(W, m.m);
+  if (m.v) W.avisar({...m.v, ajeno: true});
+  if (m.adios) W.gente.delete(m.o);
+}
+
+// ================================================================ JUEGO EN EL NAVEGADOR
+const $ = id => document.getElementById(id);
+const prueba = location.search.includes("prueba");
+let miTk = "x" + Math.random().toString(36).slice(2, 8), miNombre = "Tú", enRed = false, jugando = false, vista = null, audio = null;
+const teclas = {}, noticias = [];
+let grande = ["", 0];
+const emitir = o => { if (enRed) WA.event.broadcast("peleles", {o: miTk, ...o}).catch(console.error); };
+const W = crearMundo(miTk, m => emitir({m}), avisar);
+function despertar() { try { audio = audio || new AudioContext(); audio.resume(); } catch {} }
+function tono(f0, f1, d, v = .15, tipo = "square", espera = 0, vibra = 0) { if (!audio) return; const t = audio.currentTime + espera, o = audio.createOscillator(), g = audio.createGain(); o.type = tipo; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + d); if (vibra) { const l = audio.createOscillator(), lg = audio.createGain(); l.frequency.value = 13; lg.gain.value = vibra; l.connect(lg); lg.connect(o.frequency); l.start(t); l.stop(t + d); } g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + d); }
+const SON = {salto: () => tono(300, 750, .12, .07, "sine"), aire: () => tono(500, 150, .1, .05, "sine"), plaf: () => tono(130, 50, .15, .18, "triangle"),
+  pum: () => { tono(190, 55, .13, .35, "triangle"); tono(900, 200, .05, .12); }, coco: () => { tono(520, 90, .09, .3, "square"); tono(120, 40, .25, .4, "triangle", .06); tono(1200, 900, .3, .05, "sine", .1, 90); },
+  boing: () => tono(160, 620, .4, .22, "sine", 0, 110), agarre: () => tono(900, 1500, .1, .1, "sine"), lanzar: () => tono(250, 1100, .35, .15, "sawtooth"), resbalon: () => { tono(1400, 300, .35, .14, "sine", 0, 60); tono(110, 50, .2, .3, "triangle", .3); },
+  grito: () => { tono(850, 170, 1.4, .14, "sawtooth", 0, 55); tono(1700, 340, 1.4, .05, "sine", 0, 90); tono(90, 40, .3, .35, "triangle", 1.45); }, punto: () => { tono(660, 660, .08, .12); tono(990, 990, .16, .12, "square", .09); }};
+function avisar(a) {
+  const yo = W.gente.get(miTk);
+  const lejos = q => yo && q && Math.hypot(q.x - yo.x, q.z - yo.z) > 22;
+  if (a.t === "son") { if (a.p?.tk === miTk) SON[a.s]?.(); return; }
+  if (a.t === "pop") { if (!lejos(a)) SON[a.s]?.(); vista?.pop(a.txt, a.x, a.y, a.z); }
+  else if (a.t === "caida") { SON.grito(); noticias.unshift([a.txt, Date.now()]); noticias.length = Math.min(noticias.length, 5); if (a.p?.tk === miTk) grande = ["¡AAAAAAH! 😱", Date.now() + 2500]; }
+  if (a.red && !a.ajeno) emitir({v: {t: a.t, s: a.s, txt: a.txt, x: a.x, y: a.y, z: a.z, p: a.p ? {tk: a.p.tk, x: a.p.x, y: a.p.y, z: a.p.z} : undefined}});
+}
+function entrar() {
+  despertar(); jugando = true;
+  const p = nuevo(miTk, miNombre, COLORES[Math.floor(Math.random() * COLORES.length)], false); renacer(p); W.gente.set(miTk, p);
+  $("menu").hidden = true; for (const id of ["tabla", "pad", "acc"]) $(id).hidden = false;
+}
+const hacer = que => { const p = W.gente.get(miTk); if (jugando && p) accion(W, p, que); };
+document.addEventListener("pointerdown", e => {
+  despertar();
+  const k = e.target.closest?.("[data-k]")?.dataset.k, a = e.target.closest?.("[data-a]")?.dataset.a;
+  if (k) { teclas[k] = true; e.preventDefault(); }
+  else if (a) { e.preventDefault(); a === "entrar" ? entrar() : hacer(a); }
+  else if (e.target.id === "esc") hacer("golpe");
+});
+for (const ev of ["pointerup", "pointercancel"]) addEventListener(ev, () => { for (const b of $("pad").querySelectorAll("button")) teclas[b.dataset.k] = false; });
+const TECLA = {w: "w", a: "a", s: "s", d: "d", arrowup: "w", arrowleft: "a", arrowdown: "s", arrowright: "d"};
+addEventListener("keydown", e => { despertar(); const k = e.key.toLowerCase(); if (TECLA[k]) { teclas[TECLA[k]] = true; e.preventDefault(); return; } if (k === " ") e.preventDefault(); if (e.repeat) return; const a = {" ": "saltar", j: "golpe", k: "agarrar", l: "cabeza"}[k]; if (a) hacer(a); });
+addEventListener("keyup", e => { const k = TECLA[e.key.toLowerCase()]; if (k) teclas[k] = false; });
+const mandos = () => ({x: (teclas.d ? 1 : 0) - (teclas.a ? 1 : 0), z: (teclas.s ? 1 : 0) - (teclas.w ? 1 : 0)});
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+let htmlT = "", htmlN = "";
+function paneles() {
+  const yo = W.gente.get(miTk), l = [...W.gente.values()].sort((a, b) => b.puntos - a.puntos);
+  const fila = p => `<div style="color:#${p.color.toString(16).padStart(6, "0")}">${p.tk === miTk ? "▶ " : ""}${esc(p.nombre)}${p.bot ? " 🤖" : ""}: <b>${p.puntos}</b></div>`;
+  let t = `<b>👑 Lanzados al vacío</b>` + l.slice(0, 8).map(fila).join("") + (l.length > 8 ? `<div>+ ${l.length - 8} más</div>` : "");
+  if (yo) t += `<div style="margin-top:4px">😵 Mareo ${Math.round(yo.mareo)}%</div>`;
+  if (t !== htmlT) $("tabla").innerHTML = htmlT = t;
+  const n = noticias.filter(x => Date.now() - x[1] < 6000).map(x => `<div>💨 ${esc(x[0])}</div>`).join("");
+  if (n !== htmlN) $("noticias").innerHTML = htmlN = n;
+  $("cartel").textContent = jugando ? evento(W.t)?.[0] || (escoba(W.t).activa ? "" : "") : "";
+  $("grande").textContent = Date.now() < grande[1] ? grande[0] : yo?.agarrado ? "¡MACHACA ESPACIO!" : yo?.tiene ? "¡Presiona K para lanzar!" : "";
+}
+let antes = performance.now(), ultimoEnvio = 0;
+function ciclo(ahora) {
+  const dt = Math.min(.05, (ahora - antes) / 1000); antes = ahora;
+  const t = Date.now() / 1000 % 100000;
+  if (!enRed || jugando) ajustarBots(W);
+  for (let i = 0; i < 2; i++) paso(W, mandos(), dt / 2, t);
+  if (ahora - ultimoEnvio > 100 && jugando) { ultimoEnvio = ahora; const l = [...W.gente.values()].filter(p => W.mio(p)).map(empacar); for (let i = 0; i < l.length; i += 12) emitir({p: l.slice(i, i + 12)}); }
+  for (const p of W.gente.values()) if (!W.mio(p) && p.tk !== miTk && Date.now() - p.visto > 4000) W.gente.delete(p.tk);
+  paneles(); vista?.dibujar(dt);
+  requestAnimationFrame(ciclo);
+}
+
+// ================================================================ GRAFICOS
+async function graficos() {
+  const T = await import("./three.module.js");
+  const lienzo = $("esc"), r = new T.WebGLRenderer({canvas: lienzo, antialias: true});
+  r.setPixelRatio(Math.min(1.75, devicePixelRatio)); r.shadowMap.enabled = true; r.shadowMap.type = T.PCFSoftShadowMap;
+  const escena = new T.Scene(); escena.fog = new T.Fog(0xa9d8ff, 55, 150);
+  const fondo = document.createElement("canvas"); fondo.width = 4; fondo.height = 256; const gf = fondo.getContext("2d"), gr = gf.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, "#3b8ef0"); gr.addColorStop(.55, "#bfe6ff"); gr.addColorStop(.8, "#7a6fb8"); gr.addColorStop(1, "#181030"); gf.fillStyle = gr; gf.fillRect(0, 0, 4, 256); escena.background = new T.CanvasTexture(fondo); escena.background.colorSpace = T.SRGBColorSpace;
+  const cam = new T.PerspectiveCamera(52, 1, .1, 300);
+  escena.add(new T.HemisphereLight(0xffffff, 0x6a5aa0, 1.9));
+  const sol = new T.DirectionalLight(0xfff1cf, 2.2); sol.position.set(18, 34, 16); sol.castShadow = true; sol.shadow.mapSize.set(2048, 2048); Object.assign(sol.shadow.camera, {left: -35, right: 35, top: 35, bottom: -35, far: 110}); escena.add(sol);
+  const mats = new Map(), mat = (c, extra) => { if (extra) return new T.MeshStandardMaterial({color: c, roughness: .55, ...extra}); if (!mats.has(c)) mats.set(c, new T.MeshStandardMaterial({color: c, roughness: .55})); return mats.get(c); };
+  const malla = (g, m, x = 0, y = 0, z = 0, p = escena) => { const n = new T.Mesh(g, m); n.position.set(x, y, z); n.castShadow = n.receiveShadow = true; p.add(n); return n; };
+  const caja = (a, b, c) => new T.BoxGeometry(a, b, c), bola = (a, n = 18) => new T.SphereGeometry(a, n, n), capsula = (a, b) => new T.CapsuleGeometry(a, b, 6, 14);
+  const bloques = losas.map(l => { const g = new T.Group(); g.position.set(l.x, 0, l.z); escena.add(g); const propio = mat(l.color, {}); malla(caja(1.96, .5, 1.96), propio, 0, -.25, 0, g); malla(caja(1.8, 1.4, 1.8), mat(0x6b4a8f), 0, -1.2, 0, g); return {l, g, propio, caida: 0}; });
+  const letrero = (txt, color, ancho) => { const c = document.createElement("canvas"); c.width = 512; c.height = 128; const g = c.getContext("2d"); g.font = "900 66px system-ui"; g.textAlign = "center"; g.lineJoin = "round"; g.lineWidth = 16; g.strokeStyle = "#241238"; g.strokeText(txt, 256, 88, 490); g.fillStyle = color; g.fillText(txt, 256, 88, 490); const s = new T.Sprite(new T.SpriteMaterial({map: new T.CanvasTexture(c), transparent: true, depthWrite: false})); s.scale.set(ancho, ancho / 4, 1); return s; };
+  for (const [n, x, y, z] of [["CASA UGP", 0, 7, -11], ["PHOENIX", -23, 6, -7], ["EX-MEGACENTRO", 23, 6, -6], ["VIP", 0, 5, -27]]) { const s = letrero(n, "#ffd23f", 9); s.position.set(x, y, z); escena.add(s); }
+  const tr = new T.Group(); tr.position.set(TRAMPOLIN.x, 0, TRAMPOLIN.z); escena.add(tr); malla(new T.CylinderGeometry(1.3, 1.4, .35, 24), mat(0x333355), 0, .15, 0, tr); const lona = malla(new T.CylinderGeometry(1.05, 1.05, .12, 24), mat(0xff3d8a), 0, .38, 0, tr);
+  const barra = new T.Group(); escena.add(barra); malla(new T.CylinderGeometry(.5, .6, 1.4, 16), mat(0x4a3a70), 0, .7, 0, barra); const palo = new T.Group(); palo.position.y = .75; barra.add(palo); for (let i = -7; i < 7; i++) { const m = malla(new T.CylinderGeometry(.28, .28, 1.05, 12), mat(i % 2 ? 0xff5470 : 0xffffff), 0, 0, i + .5, palo); m.rotation.x = Math.PI / 2; } for (const z of [-7.2, 7.2]) malla(bola(.55), mat(0xffd23f), 0, 0, z, palo);
+  const pelota = new T.Group(); escena.add(pelota); malla(bola(1.7, 28), mat(0xff8c3d), 0, 0, 0, pelota); for (let i = 0; i < 3; i++) { const a = malla(new T.TorusGeometry(1.71, .09, 8, 40), mat(0xffffff), 0, 0, 0, pelota); a.rotation.set(i === 1 ? Math.PI / 2 : 0, i === 2 ? Math.PI / 2 : 0, 0); } for (const x of [-.55, .55]) { malla(bola(.34), mat(0xffffff), x, .5, 1.55, pelota); malla(bola(.15), mat(0x111111), x, .5, 1.86, pelota); }
+  const platanos = [0, 1, 2].map(() => { const g = new T.Group(); escena.add(g); for (let i = 0; i < 4; i++) { const m = malla(capsula(.11, .42), mat(0xffe135), Math.cos(i * 1.57) * .28, .12, Math.sin(i * 1.57) * .28, g); m.rotation.set(Math.PI / 2, 0, -i * 1.57 + Math.PI / 2); } malla(capsula(.12, .2), mat(0xfff3a0), 0, .28, 0, g); return g; });
+  const nubes = []; for (let i = 0; i < 26; i++) { const g = new T.Group(); g.position.set(Math.random() * 130 - 65, -18 - Math.random() * 26, Math.random() * 110 - 70); escena.add(g); for (let k = 0; k < 4; k++) { const n = malla(bola(1.6 + Math.random() * 2, 10), mat(0xffffff), k * 2.2 - 3, Math.random(), Math.random() * 2, g); n.castShadow = n.receiveShadow = false; } nubes.push(g); }
+  const globos = []; for (let i = 0; i < 9; i++) { const g = new T.Group(); g.position.set(Math.cos(i * .7) * (30 + i % 3 * 6), 4 + i % 4 * 2, -12 + Math.sin(i * .7) * 24); escena.add(g); const b = malla(bola(1.2, 14), mat(COLORES[i]), 0, 0, 0, g); b.scale.y = 1.25; malla(caja(.04, 2.4, .04), mat(0xffffff), 0, -2.6, 0, g); globos.push(g); }
+
+  function muneco(p) {
+    const g = new T.Group(); escena.add(g);
+    const cadera = new T.Group(); cadera.position.y = .8; g.add(cadera);
+    const gel = mat(p.color), claro = mat(0xffffff), negro = mat(0x15121c);
+    malla(capsula(.5, .38), gel, 0, .28, 0, cadera); const panza = malla(bola(.4), gel, 0, .12, .18, cadera); panza.scale.set(1, .9, .8);
+    const cuello = new T.Group(); cuello.position.y = .95; cadera.add(cuello);
+    malla(bola(.52, 22), gel, 0, .28, 0, cuello);
+    const ojos = [-.2, .2].map(x => { malla(bola(.17, 14), claro, x, .38, .43, cuello); return malla(bola(.085, 10), negro, x, .38, .58, cuello); });
+    const boca = malla(bola(.13, 12), negro, 0, .08, .47, cuello); boca.scale.set(1.2, .45, .4);
+    const gorro = new T.Group(); gorro.position.y = .76; cuello.add(gorro);
+    if (p.sombrero === 0) { malla(new T.ConeGeometry(.26, .6, 16), mat(0xff3d8a), 0, .24, 0, gorro); malla(bola(.09), claro, 0, .57, 0, gorro); }
+    else if (p.sombrero === 1) { malla(new T.CylinderGeometry(.52, .52, .06, 20), negro, 0, 0, 0, gorro); malla(new T.CylinderGeometry(.3, .3, .5, 20), negro, 0, .28, 0, gorro); }
+    else if (p.sombrero === 2) { for (let i = 0; i < 5; i++) malla(new T.ConeGeometry(.09, .28, 8), mat(0xffd23f), Math.cos(i * 1.256) * .22, .1, Math.sin(i * 1.256) * .22, gorro); }
+    else if (p.sombrero === 3) { const h = malla(capsula(.06, .4), mat(0x777777), 0, .22, 0, gorro); h.rotation.z = .2; malla(bola(.13), mat(0xff3030, {emissive: 0xaa0000}), -.07, .52, 0, gorro); }
+    else if (p.sombrero === 4) { for (const x of [-.25, .25]) { const o = malla(capsula(.1, .5), gel, x, .28, 0, gorro); o.rotation.z = -x; } }
+    else { const m = malla(bola(.36, 12), mat(0x7a4a22), 0, -.02, 0, gorro); m.scale.y = .55; }
+    const miembro = (x, y, largo, punta, mpunta, padre) => { const a = new T.Group(); a.position.set(x, y, 0); padre.add(a); malla(capsula(.15, largo), gel, 0, -largo / 2, 0, a); const b = new T.Group(); b.position.y = -largo - .05; a.add(b); malla(capsula(.13, largo * .8), gel, 0, -largo * .4, 0, b); malla(bola(punta), mpunta, 0, -largo * .9, 0, b); return {a, b}; };
+    const brazos = [miembro(-.55, .62, .36, .2, claro, cadera), miembro(.55, .62, .36, .2, claro, cadera)];
+    const piernas = [miembro(-.24, -.1, .3, .19, negro, cadera), miembro(.24, -.1, .3, .19, negro, cadera)];
+    const nombre = letrero(p.nombre, "#ffffff", 3.2); nombre.position.y = 3.35; g.add(nombre);
+    const estrellas = new T.Group(); estrellas.position.y = 2.9; g.add(estrellas); for (let i = 0; i < 5; i++) malla(new T.OctahedronGeometry(.16), mat(0xffe45e, {emissive: 0xc8a000}), Math.cos(i * 1.256) * .7, 0, Math.sin(i * 1.256) * .7, estrellas);
+    const flecha = malla(new T.ConeGeometry(.3, .55, 4), mat(0xffffff, {emissive: 0x777777}), 0, 4.1, 0, g); flecha.rotation.x = Math.PI; flecha.visible = p.tk === miTk;
+    return {g, cadera, cuello, ojos, boca, brazos, piernas, nombre, estrellas, flecha, fase: Math.random() * 6, ix: 0, iz: 0, wx: 0, wz: 0, pvx: 0, pvz: 0, aplasta: 0, vaire: 0, ang: p.a, giro: 0};
+  }
+  const cuerpos = new Map(); let pops = [], reloj = 0, temblor = 0;
+  const api = {
+    pop(txt, x, y, z) { const s = letrero(txt, ["#ffe45e", "#ff7aa0", "#8dff9a", "#7fd8ff"][Math.floor(Math.random() * 4)], .5); s.position.set(x, y, z); s.material.depthTest = false; escena.add(s); pops.push({s, t: 0}); const yo = W.gente.get(miTk); if (yo && Math.hypot(x - yo.x, z - yo.z) < 4) temblor = .3;
+      for (let i = 0; i < 9; i++) { const m = malla(new T.OctahedronGeometry(.16), mat([0xffe45e, 0xffffff, 0xff5470][i % 3]), x, y - 1, z); m.castShadow = false; pops.push({m, t: 0, v: [(Math.random() - .5) * 12, Math.random() * 9, (Math.random() - .5) * 12]}); } },
+    dibujar(dt) {
+      reloj += dt;
+      const w = lienzo.clientWidth, h = lienzo.clientHeight; if (lienzo.width !== Math.floor(w * r.getPixelRatio()) || lienzo.height !== Math.floor(h * r.getPixelRatio())) { r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+      const t = W.t, ev = evento(t)?.[1];
+      for (const b of bloques) { const e = estadoLosa(b.l, t); if (e === 2) b.caida += dt * (8 + b.caida); else b.caida = 0; b.g.position.y = -b.caida; b.g.visible = b.caida < 60; b.g.position.x = b.l.x + (e === 1 ? Math.sin(reloj * 45 + b.l.z) * .08 : 0); b.g.rotation.z = b.caida * .05; b.propio.color.setHex(e === 1 && Math.sin(reloj * 14) > 0 ? 0xff5a3c : b.l.color); }
+      const es = escoba(t); palo.rotation.y = es.a; palo.position.y = es.activa ? .75 : -1.2; barra.children[0].position.y = es.activa ? .7 : -.55;
+      const bo = bolon(t); pelota.visible = !!bo; if (bo) { pelota.position.set(bo.x, bo.y, bo.z); pelota.rotation.set(0, bo.s * .5, -bo.x / 1.7); }
+      cascaras(t).forEach((c, i) => { platanos[i].position.set(c.x, 0, c.z); platanos[i].visible = !!losaEn(c.x, c.z, t); platanos[i].rotation.y = c.id; });
+      lona.position.y = .38 + Math.sin(reloj * 6) * .04;
+      nubes.forEach((n, i) => { n.position.x += dt * (1 + i % 3 * .5); if (n.position.x > 70) n.position.x = -70; });
+      globos.forEach((g, i) => { g.position.y = 4 + i % 4 * 2 + Math.sin(reloj + i) * 1.2; });
+      for (const [tk, c] of cuerpos) if (!W.gente.has(tk)) { escena.remove(c.g); cuerpos.delete(tk); }
+      for (const p of W.gente.values()) {
+        let c = cuerpos.get(p.tk); if (!c) { c = muneco(p); cuerpos.set(p.tk, c); }
+        const v = Math.hypot(p.vx, p.vz), enAire = p.y > .15 || p.y < -.15, flojo = p.ko > 0 || p.muerto > 0 || !!p.agarrado;
+        c.g.position.set(p.x, p.y, p.z);
+        let d = p.a - c.ang; d = Math.atan2(Math.sin(d), Math.cos(d)); c.ang += d * Math.min(1, dt * 10); c.g.rotation.y = c.ang;
+        const ax = (p.vx - c.pvx) / Math.max(dt, .008), az = (p.vz - c.pvz) / Math.max(dt, .008); c.pvx = p.vx; c.pvz = p.vz;
+        const adel = ax * Math.sin(c.ang) + az * Math.cos(c.ang), lado = ax * Math.cos(c.ang) - az * Math.sin(c.ang);
+        c.wx += (-c.ix * 95 - c.wx * 7 - Math.max(-120, Math.min(120, adel)) * .16) * dt; c.wz += (-c.iz * 95 - c.wz * 7 + Math.max(-120, Math.min(120, lado)) * .16) * dt;
+        c.ix = Math.max(-.8, Math.min(.8, c.ix + c.wx * dt * 4)); c.iz = Math.max(-.8, Math.min(.8, c.iz + c.wz * dt * 4));
+        if (c.vaire < -6 && !enAire) c.aplasta = .45; c.vaire = enAire ? p.vy : 0; c.aplasta = Math.max(0, c.aplasta - dt * 1.8);
+        const chicle = Math.sin(c.aplasta * 22) * c.aplasta;
+        const escala = ev === "mini" ? .6 : 1; c.g.scale.setScalar(escala);
+        c.cadera.scale.set(1 + chicle * .7, 1 - chicle * .8 + (enAire ? Math.min(.2, Math.abs(p.vy) * .008) : 0), 1 + chicle * .7);
+        c.fase += dt * (4 + v * 1.6);
+        const corre = !enAire && v > .8 && !flojo, s = Math.sin(c.fase);
+        if (flojo && !p.agarrado) c.giro += dt * (enAire ? 9 : 0); else c.giro = 0;
+        const tumbado = flojo && !enAire;
+        c.cadera.rotation.set(c.ix + (corre ? .18 + Math.sin(c.fase * 2) * .05 : 0) + (tumbado ? -1.45 : 0) + c.giro + (p.agarrado ? -1.5 : 0), 0, c.iz + (corre ? s * .13 : Math.sin(reloj * 2 + c.fase) * .035) + (p.agarrado ? Math.sin(reloj * 17) * .35 : 0));
+        c.cadera.position.y = tumbado ? .5 : .8 + (corre ? Math.abs(s) * .18 : 0);
+        c.cuello.rotation.set(-c.ix * .9 + (flojo ? Math.sin(reloj * 9) * .35 : 0), 0, -c.iz * 1.4 + Math.sin(reloj * 3.1 + c.fase * .5) * (corre ? .16 : .05));
+        c.cuello.scale.setScalar(ev === "cabezon" ? 1.9 : 1);
+        c.piernas.forEach((m, i) => { const k = i ? -1 : 1; m.a.rotation.x = flojo ? Math.sin(reloj * 13 + i * 2) * .9 : corre ? s * k * 1.15 : enAire ? -.5 * k : 0; m.b.rotation.x = corre ? Math.max(0, -s * k) * 1.2 : enAire ? .7 : 0; });
+        c.brazos.forEach((m, i) => { const k = i ? 1 : -1;
+          m.a.rotation.set(corre ? -s * k * 1.1 : Math.sin(reloj * 2.3 + i) * .1, 0, k * (.35 + Math.abs(c.ix) * .8 + (enAire ? 1.5 + Math.sin(reloj * 15 + i * 3) * .6 : 0))); m.b.rotation.set(corre ? -.7 : -.15, 0, k * Math.sin(reloj * 5 + c.fase) * .25);
+          if (flojo) { m.a.rotation.set(Math.sin(reloj * 14 + i * 3) * 1.4, 0, k * (1.6 + Math.sin(reloj * 11 + i) * .9)); m.b.rotation.x = Math.sin(reloj * 19 + i) * 1.1; }
+          else if (p.tiene) { m.a.rotation.set(-.1, 0, k * 2.85); m.b.rotation.set(0, 0, k * .1); }
+          else if (p.golpeT < .34) { const q = Math.sin(Math.min(1, p.golpeT / .3) * Math.PI);
+            if (p.golpeTipo === 1 && i === 1) { m.a.rotation.set(-1.6 * q, 0, .2); m.b.rotation.x = -.5 * (1 - q); m.a.scale.setScalar(1 + q * .9); }
+            else if (p.golpeTipo === 3) { m.a.rotation.set(-1.5 * q, 0, k * .25); }
+            else if (p.golpeTipo === 2) { m.a.rotation.set(1.2 * q, 0, k * .8); } }
+          if (!(p.golpeT < .34 && p.golpeTipo === 1 && i === 1)) m.a.scale.setScalar(1);
+        });
+        if (p.golpeT < .4 && p.golpeTipo === 2 && !p.muerto) { c.cadera.rotation.x += Math.sin(p.golpeT / .4 * Math.PI) * .9; c.cuello.rotation.x += Math.sin(p.golpeT / .4 * Math.PI) * .6; }
+        if (p.golpeT < .5 && p.golpeTipo === 4 && !p.muerto) { c.cadera.rotation.x = -.9; c.piernas.forEach(m => { m.a.rotation.x = -1.5; m.b.rotation.x = 0; }); }
+        c.ojos.forEach((o, i) => { const k = i ? .2 : -.2; o.position.x = k + (flojo ? Math.cos(reloj * 14 + i * 3) * .075 : -c.iz * .1); o.position.y = .38 + (flojo ? Math.sin(reloj * 14 + i * 3) * .075 : -c.ix * .12 + Math.sin(c.fase) * (corre ? .035 : 0)); });
+        c.boca.scale.set(1.2, enAire && p.y < -1 || p.agarrado ? 1.5 : flojo ? .9 : .45, .4);
+        c.estrellas.visible = p.ko > .4 && !p.muerto; c.estrellas.rotation.y += dt * 7;
+        c.g.visible = !(p.muerto && p.y < -45);
+        c.flecha.position.y = 4.15 + Math.sin(reloj * 6) * .18;
+      }
+      pops = pops.filter(q => { q.t += dt; if (q.s) { const k = Math.min(1, q.t / .15); q.s.scale.set((.5 + k * 5) * (1 + Math.sin(q.t * 30) * .05), (.5 + k * 5) / 4, 1); q.s.position.y += dt * 1.4; q.s.material.opacity = Math.min(1, (1.1 - q.t) * 3); if (q.t > 1.1) { escena.remove(q.s); return false; } } else { q.v[1] -= 20 * dt; q.m.position.x += q.v[0] * dt; q.m.position.y += q.v[1] * dt; q.m.position.z += q.v[2] * dt; q.m.rotation.x += dt * 12; q.m.scale.setScalar(Math.max(.01, 1 - q.t * 1.3)); if (q.t > .75) { escena.remove(q.m); return false; } } return true; });
+      const yo = W.gente.get(miTk);
+      const foco = yo ? {x: yo.x, y: Math.max(-6, yo.y), z: yo.z} : {x: Math.sin(reloj * .12) * 5, y: 0, z: -3};
+      const dist = yo ? 1 : 1.9, k = Math.min(1, dt * 4.5);
+      temblor = Math.max(0, temblor - dt);
+      cam.position.x += (foco.x * .92 - cam.position.x) * k; cam.position.y += (foco.y * .5 + 13 * dist - cam.position.y) * k; cam.position.z += (foco.z + 15.5 * dist - cam.position.z) * k;
+      cam.position.x += (Math.random() - .5) * temblor; cam.position.y += (Math.random() - .5) * temblor;
+      cam.lookAt(cam.position.x, foco.y * .7 + 1, cam.position.z - 15.5 * dist);
+      r.render(escena, cam);
+    }
+  };
+  return api;
+}
+
+// ================================================================ ARRANQUE
+if (prueba) {
+  const r = [], ok = (n, c) => r.push((c ? "ok " : "FALLA ") + n);
+  const cuenta = {};
+  const S = crearMundo("zz", () => {}, a => cuenta[a.s || a.t] = (cuenta[a.s || a.t] || 0) + 1);
+  for (let i = 0; i < 8; i++) { const p = nuevo("~b" + i, NOMBRES[i], COLORES[i], true); renacer(p); S.gente.set(p.tk, p); }
+  let malo = 0;
+  for (let i = 0; i < 60 * 240; i++) { paso(S, {x: 0, z: 0}, 1 / 60, i / 60); if (i % 600 === 0) for (const p of S.gente.values()) if (![p.x, p.y, p.z].every(Number.isFinite)) malo++; }
+  const puntos = [...S.gente.values()].reduce((s, p) => s + p.puntos, 0);
+  ok("peleas (caidas " + cuenta.caida + ", puntos " + puntos + ", golpes " + cuenta.pum + ", lanzamientos " + cuenta.lanzar + ")", cuenta.caida > 5 && puntos > 3 && cuenta.pum > 20 && cuenta.lanzar > 3 && !malo);
+  // dos jugadores en dos computadoras, unidos solo por mensajes
+  const colaA = [], colaB = [];
+  const A = crearMundo("aa", m => colaB.push({o: "aa", m}), () => {}), B = crearMundo("bb", m => colaA.push({o: "bb", m}), () => {});
+  const pa = nuevo("aa", "Ana", COLORES[0]), pb = nuevo("bb", "Beto", COLORES[1]);
+  Object.assign(pa, {x: 0, y: 0, z: 3, a: Math.PI / 2, suelo: true}); Object.assign(pb, {x: 1.6, y: 0, z: 3, suelo: true}); A.gente.set("aa", pa); B.gente.set("bb", pb);
+  const red = () => { recibir(B, {o: "aa", p: [empacar(pa)]}, 1); recibir(A, {o: "bb", p: [empacar(pb)]}, 1); while (colaA.length) recibir(A, colaA.shift(), 1); while (colaB.length) recibir(B, colaB.shift(), 1); };
+  red(); ok("se ven", A.gente.size === 2 && B.gente.size === 2);
+  accion(A, pa, "golpe"); red(); ok("golpe remoto empuja", pb.vx > 4 && pb.mareo > 5);
+  Object.assign(pb, {x: 1.6, y: 0, z: 3, vx: 0, vy: 0, ko: 0}); red(); for (let i = 0; i < 20; i++) { red(); paso(A, {x: 0, z: 0}, 1 / 60, 1); }
+  pa.enfria = 0; pa.a = Math.PI / 2; accion(A, pa, "agarrar"); red(); paso(B, {x: 0, z: 0}, 1 / 60, 1); ok("agarre remoto", pb.agarrado === "aa" && pa.tiene === "bb");
+  red(); accion(A, pa, "agarrar"); red(); ok("lanzamiento remoto", !pb.agarrado && pb.vx > 10 && pb.vy > 5);
+  for (let i = 0; i < 60 * 4 && !pb.muerto; i++) paso(B, {x: 0, z: 0}, 1 / 60, 1 + i / 600); colaA.length = 0; pa.puntos = 0; Object.assign(pb, {muerto: 0, x: 40, y: -13.9, vy: -5, ultimo: "aa", ultimoT: B.t}); paso(B, {x: 0, z: 0}, .05, B.t); red(); ok("punto remoto", pa.puntos === 1);
+  const muchos = crearMundo("aa", () => {}, () => {}); for (let i = 0; i < 60; i++) recibir(muchos, {o: "p" + i, p: [empacar(nuevo("p" + i, "J" + i, 1))]}, 1); muchos.gente.set("aa", nuevo("aa", "yo", 1)); ajustarBots(muchos); ok("sin limite de jugadores", muchos.gente.size === 61);
+  document.title = "PRUEBA " + r.join(" | ");
+}
+try { vista = await graficos(); }
+catch (err) { console.error(err); $("red").textContent = "No se pudieron cargar los gráficos: " + err.message; if (prueba) document.title += " | 3D FALLA " + err.message; }
+if (prueba) {
+  entrar(); const yo = W.gente.get(miTk);
+  if (!location.search.includes("menu")) {
+    for (let i = 0; i < 100; i++) { ajustarBots(W); paso(W, {x: 0, z: 0}, 1 / 30, 13 + i / 30); if (i > 80) vista?.dibujar(1 / 30); }
+    const o = [...W.gente.values()].find(p => p.bot);
+    Object.assign(yo, {x: -2, y: 0, z: 5, a: Math.PI / 2, ko: 0, agarrado: null, muerto: 0, tiene: null, enfria: 0, suelo: true}); Object.assign(o, {x: -.2, y: 0, z: 5, muerto: 0, agarrado: null});
+    accion(W, yo, location.search.includes("carga") ? "agarrar" : "golpe"); W.gente.forEach(p => { if (p !== yo && p !== o && p.tiene === yo.tk) p.tiene = null; });
+    for (let i = 0; i < 6; i++) { paso(W, {x: 0, z: 0}, 1 / 40, 16.3 + i / 40); vista?.dibujar(1 / 40); }
+    for (let i = 0; i < 40; i++) vista?.dibujar(.001);
+  }
+  paneles(); vista?.dibujar(.01); if (vista && !document.title.includes("3D")) document.title += " | 3D ok";
+} else {
+  requestAnimationFrame(ciclo);
+  let origen = "https://play.workadventu.re";
+  try { if (document.referrer) origen = new URL(document.referrer).origin; } catch {}
+  const s = document.createElement("script"); s.src = origen + "/iframe_api.js";
+  s.onload = () => WA.onInit().then(() => {
+    if (!WA.event) { $("red").textContent = "Este servidor no permite multijugador: modo práctica"; return; }
+    const id = WA.player.playerId !== undefined ? "j" + WA.player.playerId : miTk;
+    const yo = W.gente.get(miTk); if (yo) { W.gente.delete(miTk); yo.tk = id; W.gente.set(id, yo); }
+    miTk = W.miTk = id; miNombre = (WA.player.name || "Tú").slice(0, 18); if (yo) yo.nombre = miNombre;
+    W.mio = p => p.tk === miTk || (p.bot && jugando && W.anfitrion());
+    for (const p of [...W.gente.values()]) if (p.bot) W.gente.delete(p.tk);
+    WA.event.on("peleles").subscribe(e => { if (e.senderId !== undefined && e.senderId === WA.player.playerId) return; recibir(W, e.data, Date.now()); });
+    enRed = true; $("red").textContent = "🟢 Multijugador: pelea con todos los que abran este juego";
+  });
+  document.head.appendChild(s);
+  addEventListener("pagehide", () => { if (jugando) emitir({adios: true}); });
+}
+</script>
+</body>
+</html>

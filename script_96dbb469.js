@@ -94,4 +94,5 @@ WA.onInit().then(() => {
 // ---------------------------------------------------------------- impostor 3D (boton general en la barra)
 WA.onInit().then(() => {
     WA.ui.actionBar.addButton({ id: "impostor-3d", label: "Impostor 3D", callback: () => WA.nav.openCoWebSite(new URL("impostor3d.html", WA.room.mapURL).href, true) });
+    WA.ui.actionBar.addButton({ id: "peleles", label: "Peleles", callback: () => WA.nav.openCoWebSite(new URL("peleles.html", WA.room.mapURL).href, true) });
 }).catch((e) => console.error(e));
