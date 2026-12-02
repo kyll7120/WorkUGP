@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mesa de cartas UNO</title>
+<style>
+  body{margin:0;font-family:system-ui,sans-serif;background:radial-gradient(#2f8a5c,#143d2a);color:#fff;min-height:100vh;text-align:center}
+  h1{font-size:20px;margin:12px}
+  #info{min-height:24px;margin:8px}
+  .carta{display:inline-flex;align-items:center;justify-content:center;width:56px;height:84px;margin:4px;border-radius:9px;border:4px solid #fff;
+    font-size:24px;font-weight:800;color:#fff;box-shadow:0 5px 0 #0006,0 8px 14px #0006;cursor:pointer;vertical-align:middle;padding:0;transition:transform .12s}
+  button.carta:hover:not(:disabled){transform:translateY(-10px)}
+  .carta:disabled{filter:brightness(.55);cursor:default}
+  .r{background:#d8353d}.a{background:#e8b21e}.v{background:#2f9e52}.z{background:#2d6fd0}.n{background:#22222a}.dorso{background:#8b1e2b;font-size:15px}
+  .btn{font-size:15px;padding:9px 16px;margin:5px;border:0;border-radius:8px;background:#fff;color:#143d2a;font-weight:700;cursor:pointer}
+  #jugadores span{display:inline-block;background:#0004;border-radius:8px;padding:6px 10px;margin:3px}
+  #jugadores span.turno{background:#ffd35a;color:#222}
+</style>
+</head>
+<body>
+<h1>Mesa de cartas UNO</h1>
+<div id="jugadores"></div>
+<div id="info">Conectando...</div>
+<div id="centro"></div>
+<div id="mano"></div>
+<div id="acciones"></div>
+<script>
+const COLORES = {r: "rojo", a: "amarillo", v: "verde", z: "azul"};
+const mesa = location.hash.slice(1) || "unoMesa1";
+const yo = {id: Math.random().toString(36).slice(2, 9), nombre: "Tú"};
+let estado = null, enLinea = false, pendiente = null;
+
+function mazoNuevo() {
+  const m = [];
+  for (const c of "ravz") {
+    m.push(c + "0");
+    for (const v of ["1","2","3","4","5","6","7","8","9","S","R","+2"]) m.push(c + v, c + v);
+  }
+  for (let i = 0; i < 4; i++) m.push("nC", "n+4");
+  return barajar(m);
+}
+function barajar(a) {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+const vacio = () => ({fase: "sala", jugadores: [], manos: {}, mazo: [], pila: [], color: "", turno: 0, sentido: 1, mensaje: ""});
+const copia = () => JSON.parse(JSON.stringify(estado));
+const actual = e => e.jugadores[e.turno];
+const sirve = (e, c) => c[0] === "n" || c[0] === e.color || c.slice(1) === e.pila[e.pila.length - 1].slice(1);
+
+function robar(e, id, n) {
+  for (let i = 0; i < n; i++) {
+    if (!e.mazo.length) { const arriba = e.pila.pop(); e.mazo = barajar(e.pila); e.pila = [arriba]; }
+    if (e.mazo.length) e.manos[id].push(e.mazo.pop());
+  }
+}
+function avanzar(e, pasos) {
+  const n = e.jugadores.length;
+  e.turno = (((e.turno + e.sentido * pasos) % n) + n) % n;
+}
+function repartir(e) {
+  e.mazo = mazoNuevo(); e.manos = {};
+  for (const j of e.jugadores) { e.manos[j.id] = []; robar(e, j.id, 7); }
+  const i = e.mazo.findIndex(c => c[0] !== "n" && !isNaN(c.slice(1)));
+  e.pila = e.mazo.splice(i, 1); e.color = e.pila[0][0]; e.turno = 0; e.sentido = 1; e.fase = "juego"; e.mensaje = "";
+}
+function jugar(e, indice, colorElegido) {
+  const j = actual(e), mano = e.manos[j.id], c = mano[indice];
+  if (!c || !sirve(e, c)) return false;
+  mano.splice(indice, 1); e.pila.push(c); e.color = c[0] === "n" ? colorElegido : c[0];
+  e.mensaje = j.nombre + " jugó una carta" + (mano.length === 1 ? " ¡UNO!" : "");
+  if (!mano.length) { e.fase = "fin"; e.mensaje = "¡Ganó " + j.nombre + "!"; return true; }
+  const v = c.slice(1);
+  let pasos = 1;
+  if (v === "R") { e.sentido *= -1; if (e.jugadores.length === 2) pasos = 2; }
+  if (v === "S") pasos = 2;
+  if (v === "+2" || v === "+4") { avanzar(e, 1); robar(e, actual(e).id, +v.slice(1)); }
+  avanzar(e, pasos);
+  return true;
+}
+function pasarRobando(e) { const j = actual(e); robar(e, j.id, 1); e.mensaje = j.nombre + " robó una carta"; avanzar(e, 1); }
+function turnoBot(e) {
+  const mano = e.manos[actual(e).id], i = mano.findIndex(c => sirve(e, c));
+  if (i < 0) return pasarRobando(e);
+  const cuenta = k => mano.filter(c => c[0] === k).length;
+  jugar(e, i, [..."ravz"].sort((a, b) => cuenta(b) - cuenta(a))[0]);
+}
+
+function guardar(e) {
+  estado = e;
+  if (enLinea) WA.state.saveVariable(mesa, JSON.stringify(e)).catch(console.error);
+  pintar();
+}
+const el = (tag, props, padre) => { const n = Object.assign(document.createElement(tag), props); padre.appendChild(n); return n; };
+function carta(c, padre, alPulsar, activa) {
+  const v = c.slice(1);
+  return el(alPulsar ? "button" : "span", {className: "carta " + c[0], textContent: v === "S" ? "⊘" : v === "R" ? "⇄" : v === "C" ? "★" : v,
+    onclick: alPulsar, disabled: alPulsar ? !activa : false}, padre);
+}
+const boton = (t, f) => el("button", {className: "btn", textContent: t, onclick: f}, document.getElementById("acciones"));
+
+function pintar() {
+  const e = estado, $ = id => { const n = document.getElementById(id); n.textContent = ""; return n; };
+  const js = $("jugadores"), info = $("info"), centro = $("centro"), mano = $("mano"); $("acciones");
+  const dentro = e.jugadores.some(j => j.id === yo.id);
+  e.jugadores.forEach((j, i) => el("span", {textContent: j.nombre + (e.fase === "sala" ? "" : " (" + e.manos[j.id].length + ")"),
+    className: e.fase === "juego" && i === e.turno ? "turno" : ""}, js));
+  if (e.fase === "sala") {
+    info.textContent = e.jugadores.length ? "Esperando para empezar" : "La mesa está libre";
+    if (!dentro && e.jugadores.length < 6) boton("Sentarme", () => { const n = copia(); n.jugadores.push({...yo}); guardar(n); });
+    if (dentro && e.jugadores.length > 1) boton("Repartir cartas", () => { const n = copia(); repartir(n); guardar(n); });
+    if (dentro) boton("Jugar contra la computadora", () => {
+      const n = copia(); n.jugadores = [{...yo}, {id: "bot1", nombre: "PC 1", bot: true}, {id: "bot2", nombre: "PC 2", bot: true}];
+      repartir(n); guardar(n); });
+  } else {
+    const miTurno = e.fase === "juego" && actual(e).id === yo.id;
+    info.textContent = (e.mensaje ? e.mensaje + ". " : "") + (e.fase === "fin" ? "" : miTurno ? "Tu turno" : "Turno de " + actual(e).nombre) +
+      " · Color: " + COLORES[e.color];
+    carta(e.pila[e.pila.length - 1], centro);
+    el("span", {className: "carta dorso", textContent: "UNO"}, centro);
+    if (dentro) e.manos[yo.id].forEach((c, i) => carta(c, mano, () => {
+      if (c[0] === "n") { pendiente = i; pintar(); return; }
+      const n = copia(); if (jugar(n, i)) guardar(n);
+    }, miTurno && sirve(e, c)));
+    if (miTurno && pendiente !== null) for (const k of "ravz") boton("Elegir " + COLORES[k], () => {
+      const n = copia(), i = pendiente; pendiente = null; if (jugar(n, i, k)) guardar(n); });
+    else if (miTurno) boton("Robar carta", () => { const n = copia(); pasarRobando(n); guardar(n); });
+  }
+  boton("Reiniciar mesa", () => { pendiente = null; guardar(vacio()); });
+}
+
+// Las computadoras las mueve el primer jugador humano de la mesa.
+setInterval(() => {
+  if (!estado || estado.fase !== "juego" || !actual(estado).bot || estado.jugadores[0].id !== yo.id) return;
+  const n = copia(); turnoBot(n); guardar(n);
+}, 900);
+
+function sinConexion(motivo) {
+  if (estado) return;
+  estado = vacio(); pintar(); document.getElementById("info").textContent = motivo;
+}
+function leer(v) { try { const e = JSON.parse(v); return e && e.jugadores ? e : vacio(); } catch { return vacio(); } }
+
+if (location.search.includes("prueba")) {
+  // Autoprueba: muchas partidas completas entre computadoras.
+  let terminadas = 0;
+  for (let p = 0; p < 200; p++) {
+    const e = vacio(); e.jugadores = [1, 2, 3].map(i => ({id: "b" + i, nombre: "B" + i})); repartir(e);
+    for (let t = 0; t < 3000 && e.fase === "juego"; t++) turnoBot(e);
+    const total = e.mazo.length + e.pila.length + Object.values(e.manos).reduce((s, m) => s + m.length, 0);
+    if (e.fase === "fin" && total === 108) terminadas++;
+  }
+  estado = vacio(); estado.jugadores = [{...yo}, {id: "x", nombre: "PC"}]; repartir(estado); pintar();
+  document.title = "PRUEBA " + terminadas + "/200";
+} else {
+  let origen = "https://play.workadventu.re";
+  try { if (document.referrer) origen = new URL(document.referrer).origin; } catch {}
+  const s = document.createElement("script");
+  s.src = origen + "/iframe_api.js";
+  s.onerror = () => sinConexion("Sin conexión con WorkAdventure: puedes jugar contra la computadora");
+  s.onload = () => WA.onInit().then(() => {
+    yo.nombre = WA.player.name || "Jugador"; enLinea = true;
+    estado = leer(WA.state.loadVariable(mesa));
+    WA.state.onVariableChange(mesa).subscribe(v => { estado = leer(v); pendiente = null; pintar(); });
+    pintar();
+  });
+  document.head.appendChild(s);
+  setTimeout(() => sinConexion("Sin conexión con WorkAdventure: puedes jugar contra la computadora"), 5000);
+}
+</script>
+</body>
+</html>

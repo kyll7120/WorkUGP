@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Arcade: la culebrita</title>
+<style>
+  body{margin:0;background:#12121c;color:#fff;font-family:monospace;text-align:center}
+  canvas{background:#1f2a22;border:6px solid #e9c46a;border-radius:8px;max-width:95vw}
+</style>
+</head>
+<body>
+<h2>La culebrita</h2>
+<p id="p">Haz clic aquí y usa las flechas</p>
+<canvas id="c" width="400" height="400"></canvas>
+<script>
+const g = document.getElementById("c").getContext("2d"), p = document.getElementById("p");
+let s, d, f, puntos, mejor = 0;
+function nueva() { s = [[10, 10], [9, 10], [8, 10]]; d = [1, 0]; puntos = 0; comida(); }
+function comida() { do f = [Math.random() * 20 | 0, Math.random() * 20 | 0]; while (s.some(q => q[0] === f[0] && q[1] === f[1])); }
+let ultima = [1, 0];
+addEventListener("keydown", e => {
+  const n = {ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0]}[e.key];
+  if (n) { e.preventDefault(); if (n[0] !== -ultima[0] || n[1] !== -ultima[1]) d = n; }
+});
+nueva();
+setInterval(() => {
+  const h = [s[0][0] + d[0], s[0][1] + d[1]]; ultima = d;
+  if (h[0] < 0 || h[1] < 0 || h[0] > 19 || h[1] > 19 || s.some(q => q[0] === h[0] && q[1] === h[1])) { mejor = Math.max(mejor, puntos); nueva(); return; }
+  s.unshift(h);
+  if (h[0] === f[0] && h[1] === f[1]) { puntos++; comida(); } else s.pop();
+  g.clearRect(0, 0, 400, 400);
+  g.fillStyle = "#ff5d5d"; g.fillRect(f[0] * 20 + 3, f[1] * 20 + 3, 14, 14);
+  s.forEach((q, i) => { g.fillStyle = i ? "#5fd67a" : "#c8ff8a"; g.fillRect(q[0] * 20 + 1, q[1] * 20 + 1, 18, 18); });
+  p.textContent = "Puntos: " + puntos + " · Récord: " + mejor;
+}, 120);
+</script>
+</body>
+</html>
