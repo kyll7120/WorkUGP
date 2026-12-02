@@ -10,15 +10,20 @@ WA.onInit().then(() => {
     }
 
     for (const a of CFG.actions) {
-        let aviso;
+        let aviso, cierre;
+        const quitar = () => { clearTimeout(cierre); if (aviso) aviso.remove(); aviso = null; };
         WA.room.area.onEnter(a.area).subscribe(() => {
             aviso = WA.ui.displayActionMessage({
                 message: "Presiona ESPACIO " + a.label,
                 callback: () => a.tab ? WA.nav.openTab(a.tab)
-                    : WA.chat.sendChatMessage(a.reply[Math.floor(Math.random() * a.reply.length)], "Campus"),
+                    : setTimeout(() => {                        // la respuesta sale en pantalla, no en el chat
+                        quitar();
+                        aviso = WA.ui.displayActionMessage({ message: a.reply[Math.floor(Math.random() * a.reply.length)], callback: () => {} });
+                        cierre = setTimeout(quitar, 3500);
+                    }, 60),
             });
         });
-        WA.room.area.onLeave(a.area).subscribe(() => aviso && aviso.remove());
+        WA.room.area.onLeave(a.area).subscribe(quitar);
     }
 
     // Carros decorativos (cada persona los ve moverse en su pantalla).
@@ -45,7 +50,7 @@ WA.onInit().then(() => {
 WA.onInit().then(() => {
     // Todo sale del reloj, asi todas las personas ven lo mismo al mismo tiempo.
     const CICLO = 240000, LLUEVE = [150000, 230000], CAE = 175000, DESTELLOS = [158000, 175000, 196000, 214000];
-    const ARDE = 15000, APAGA = 50000, REBROTA = 210000, SITIOS = ["junto a la calle de la Casa", "cerca de Phoenix", "al sur del redondel"];
+    const ARDE = 15000, APAGA = 50000, REBROTA = 210000;
     const visto = {};
     const capa = (nombre, ver) => {
         if (visto[nombre] === ver) return false;
@@ -54,12 +59,11 @@ WA.onInit().then(() => {
         if (ver) WA.room.showLayer(nombre); else WA.room.hideLayer(nombre);
         return !primera;
     };
-    const avisar = (t) => WA.chat.sendChatMessage(t, "Clima");
 
     setInterval(() => {
         const ahora = Date.now(), t = ahora % CICLO, n = Math.floor(ahora / CICLO);
         const llueve = t >= LLUEVE[0] && t < LLUEVE[1];
-        if (capa("lluvia", llueve)) avisar(llueve ? "Empezó a llover..." : "Dejó de llover.");
+        capa("lluvia", llueve);
         capa("destello", DESTELLOS.some((d) => (t >= d && t < d + 130) || (t >= d + 260 && t < d + 360)));
         for (let g = 0; g < 3; g++) {
             let d = -1;                                         // tiempo desde el ultimo rayo en esta arboleda
@@ -68,12 +72,11 @@ WA.onInit().then(() => {
             const arde = d >= 0 && d < APAGA, seco = d >= ARDE && d < REBROTA;
             capa("quemado_" + g, seco);
             capa("bosque_" + g, !seco);
-            if (capa("fuego_" + g, arde)) avisar(arde ? "¡Cayó un rayo! Se incendia el bosque " + SITIOS[g] + "." : "El incendio se apagó. Quedó el bosque quemado.");
+            capa("fuego_" + g, arde);
         }
     }, 100);
 
-    const FRASES = ["¡Muchaaaacho, muchaaaaacho!", "¿Qué tal, master?", "¿Cómo estamos?", "¿Ya estudiaron?"];
-    const NOMBRE = "Axel Salgado";
+    const FRASES = [0, 1, 2, 3];
     const saludo = WA.sound.loadSound(new URL("hola.m4a", WA.room.mapURL).href);   // "Hola hola" en audio
     let reloj = null, cual = 0;                        // el turno 0 es el audio; los demas, las frases
     const callar = () => FRASES.forEach((_, k) => WA.room.hideLayer("dice_" + k));
@@ -83,7 +86,6 @@ WA.onInit().then(() => {
         cual = (cual + 1) % (FRASES.length + 1);
         if (turno === 0) { saludo.play({ volume: 1, loop: false, rate: 1, detune: 0, delay: 0, seek: 0, mute: false }); return; }
         WA.room.showLayer("dice_" + (turno - 1));
-        WA.chat.sendChatMessage(FRASES[turno - 1], NOMBRE);
     };
     WA.room.area.onEnter("senor").subscribe(() => { clearInterval(reloj); cual = 0; hablar(); reloj = setInterval(hablar, 6000); });
     WA.room.area.onLeave("senor").subscribe(() => { clearInterval(reloj); callar(); saludo.stop(); });

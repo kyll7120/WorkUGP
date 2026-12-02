@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Carreras</title>
+<title>Karts UGP</title>
 <style>
-  body{margin:0;background:#0c0f1a;color:#fff;font-family:system-ui,sans-serif;text-align:center;min-height:100vh}
-  h1{margin:6px;font-size:21px;letter-spacing:6px;color:#ffd35a}
-  canvas{width:min(97vw,800px);border-radius:10px;box-shadow:0 14px 24px #000a;touch-action:none}
+  body{margin:0;background:radial-gradient(circle at 50% 0,#3a2a6e,#0c0f1a 70%);color:#fff;font-family:system-ui,sans-serif;text-align:center;min-height:100vh}
+  h1{margin:6px;font-size:23px;letter-spacing:5px;color:#ffd35a;text-shadow:3px 3px 0 #d6383f}
+  canvas{width:min(97vw,800px);border-radius:14px;border:3px solid #ffd35a;box-shadow:0 14px 24px #000a;touch-action:none}
   #info{min-height:20px;font-weight:700;margin:4px}
   .btn{font-size:14px;font-weight:700;padding:9px 15px;margin:4px;border:0;border-radius:20px;background:#fff;color:#141a33;cursor:pointer;box-shadow:0 4px 0 #0008}
   #mandos button{font-size:22px;width:70px;height:48px;margin:3px;border:0;border-radius:12px;background:#ffffff22;color:#fff;touch-action:none;user-select:none}
@@ -17,44 +17,87 @@
 </style>
 </head>
 <body>
-<h1>CARRERAS</h1>
+<h1>KARTS UGP</h1>
 <div id="mesas"></div>
 <div id="info">Conectando...</div>
 <canvas id="c" width="800" height="450"></canvas>
 <div id="acciones"></div>
-<div id="mandos"><button data-k="izq">◀</button><button data-k="freno">▼</button><button data-k="nitro">⚡</button><button data-k="der">▶</button></div>
-<p style="font-size:12px;opacity:.7;margin:4px">Flechas para girar y frenar; el carro acelera solo. Espacio: nitro. 3 vueltas.</p>
+<div id="mandos"><button data-k="izq">◀</button><button data-k="freno">▼</button><button data-k="usar">🎁</button><button data-k="der">▶</button></div>
+<p style="font-size:12px;opacity:.75;margin:4px">El kart acelera solo. <b>◀ ▶</b> girar · <b>▼</b> frenar · <b>▼ + giro</b> derrapar (suéltalo para un mini turbo) · <b>Espacio</b> usar objeto.<br>Cajas: 🌶️ turbo · 🍌 cáscara · 🚀 cohete al de adelante · 🛡️ escudo</p>
 <script>
 const MESAS = ["Casa UGP", "Plaza"], PREFIJO = "carreras", ABANDONO = 180000;
-const VUELTA = 40000, META = VUELTA * 3, VMAX = 2300, COLORES = ["#e0343e", "#2f7de0", "#f2b81f", "#31b45c"];
+const VUELTA = 36000, META = VUELTA * 3, VMAX = 2200;
+const PILOTOS = [{color: "#e0343e", casco: "#fff"}, {color: "#2f7de0", casco: "#ffd35a"}, {color: "#f2b81f", casco: "#7a4fd0"}, {color: "#31b45c", casco: "#ff7ac0"}];
+const OBJETOS = {turbo: "🌶️", cascara: "🍌", cohete: "🚀", escudo: "🛡️"};
+const CAJAS = [];                                     // filas de cajas repartidas en las tres vueltas
+for (let z = 5000, f = 0; z < META - 2000; z += 7200, f++) for (const x of [-.65, 0, .65]) CAJAS.push({z, x, id: "c" + f + x});
 const casa = location.hash.slice(1) || PREFIJO + "1";
 let mesa = casa, E = null, enLinea = false, num = -1;
 const yo = {id: Math.random().toString(36).slice(2, 9), nombre: "Tú"}, locales = {}, remotos = {};
 const $ = id => document.getElementById(id), g = $("c").getContext("2d");
 const teclas = {};
-let car = null, pcs = [], antes = 0, ultimoEnvio = 0;
+let car = null, pcs = [], antes = 0, ultimoEnvio = 0, cascaras = [], tomadas = new Map(), vistos = new Set(), aviso = "", avisoHasta = 0, serie = 0, ahoraSim = 0;
 
 const vacio = () => ({t: 0, num: 0, jugadores: [], inicio: 0});
 const copia = e => JSON.parse(JSON.stringify(e));
 const curva = z => { const a = (z % VUELTA) / VUELTA * Math.PI * 2; return Math.sin(a * 3) * .8 + Math.sin(a * 7 + 1) * .55; };
-const nuevoCarro = x => ({z: 0, x, v: 0, nitro: 100, fin: 0});
-const crearPcs = n => Array.from({length: n}, (_, i) => ({...nuevoCarro([-.55, .55, 0][i % 3]), z: 120 + i * 90, tope: VMAX * (.84 + i * .045), fase: i * 2.1, nombre: "PC " + (i + 1), color: COLORES[(i + 1) % 4]}));
+const nuevoCarro = x => ({z: 0, x, v: 0, fin: 0, objeto: null, turbo: 0, trompo: 0, escudo: 0, derrape: 0, cascaras: [], cohete: null, usarEn: 0});
+const crearPcs = n => Array.from({length: n}, (_, i) => ({...nuevoCarro([-.55, .55, 0][i % 3]), z: 150 + i * 110, tope: VMAX * (.86 + i * .04), fase: i * 2.1, nombre: "PC " + (i + 1), ...PILOTOS[(i + 1) % 4], clave: "pc" + i}));
+const decir = t => { aviso = t; avisoHasta = Date.now() + 1500; };
 
-function mover(c, dt, giro, freno, nitro, t) {
+// ---------------------------------------------------------------- fisica y objetos
+function golpear(c, motivo) {
+  if (c.escudo > 0) { c.escudo = 0; if (c === car) decir("¡El escudo te salvó!"); return false; }
+  if (c.trompo > 0) return false;
+  c.trompo = 1.3; c.v *= .3; c.turbo = 0; if (c === car) decir(motivo);
+  return true;
+}
+function mover(c, dt, giro, freno, t) {
+  for (const k of ["turbo", "trompo", "escudo"]) c[k] = Math.max(0, c[k] - dt);
   if (c.fin) { c.v = Math.max(0, c.v - 1500 * dt); c.z += c.v * dt; return; }
-  const turbo = nitro && c.nitro > 0 && !freno;
-  c.nitro = Math.max(0, Math.min(100, c.nitro + (turbo ? -40 : 5) * dt));
-  const fuera = Math.abs(c.x) > 1.05, tope = (c.tope || VMAX) * (turbo ? 1.4 : 1) * (fuera ? .4 : 1);
-  c.v += freno ? -2400 * dt : c.v < tope ? (turbo ? 1500 : 720) * dt : -1800 * dt;
+  if (c.trompo > 0) { giro = 0; freno = false; }
+  const derrapa = freno && giro !== 0 && c.v > 900;
+  if (derrapa) c.derrape += dt;
+  else { if (c.derrape > .7) c.turbo = Math.max(c.turbo, Math.min(1.2, c.derrape * .55)); c.derrape = 0; }
+  const fuera = Math.abs(c.x) > 1.05 && c.turbo <= 0, tope = (c.tope || VMAX) * (c.turbo > 0 ? 1.45 : 1) * (fuera ? .45 : 1) * (c.trompo > 0 ? .25 : 1);
+  c.v += derrapa ? -250 * dt : freno ? -2400 * dt : c.v < tope ? (c.turbo > 0 ? 2200 : 760) * dt : -1800 * dt;
   c.v = Math.max(0, c.v);
   const r = c.v / VMAX;
-  c.x += (giro * 1.9 - curva(c.z + 300) * r * 1.05) * r * dt;
+  c.x += (giro * (derrapa ? 2.6 : 1.9) - curva(c.z + 300) * r * 1.05) * r * dt;
   c.x = Math.max(-1.7, Math.min(1.7, c.x));
   c.z += c.v * dt;
   if (c.z >= META) c.fin = t;
 }
+function recoger(c, t) {                              // cajas de objetos
+  for (const q of CAJAS) {
+    if (Math.abs(q.z - c.z) > 130 || Math.abs(q.x - c.x) > .3) continue;
+    const clave = q.id + "|" + (c.clave || "yo");
+    if (tomadas.has(clave)) continue;
+    tomadas.set(clave, t);
+    if (!c.objeto) { const l = Object.keys(OBJETOS); c.objeto = l[Math.floor(Math.random() * l.length)]; c.usarEn = t + 1000 + Math.random() * 2500; }
+  }
+}
+function usar(c, todos, t) {
+  if (!c.objeto || c.trompo > 0) return;
+  const o = c.objeto; c.objeto = null;
+  if (o === "turbo") c.turbo = 1.8;
+  else if (o === "escudo") c.escudo = 8;
+  else if (o === "cascara") { const d = {id: (c.clave || yo.id) + "-" + (++serie), z: c.z - 220, x: +c.x.toFixed(2)}; if (c === car) c.cascaras = c.cascaras.concat(d).slice(-4); else cascaras.push(d); }
+  else {
+    const delante = todos.filter(o2 => o2.z > c.z + 50 && !o2.fin).sort((a, b) => a.z - b.z)[0];
+    if (!delante) { c.turbo = .9; return; }
+    if (delante.real) golpear(delante.real, "¡Te alcanzó un cohete!");
+    if (c === car) { c.cohete = {id: yo.id + "-" + (++serie), a: delante.indice ?? -1}; decir("¡Cohete lanzado a " + delante.nombre + "!"); }
+  }
+}
+function chocarCascaras(c, lista) {
+  for (const d of lista) if (Math.abs(d.z - c.z) < 110 && Math.abs(d.x - c.x) < .28 && !vistos.has(d.id + "|" + (c.clave || "yo"))) {
+    vistos.add(d.id + "|" + (c.clave || "yo")); golpear(c, "¡Resbalaste con una cáscara!");
+  }
+}
 function pcGiro(c) {
-  const destino = Math.sin(c.z / 2300 + c.fase) * .6;
+  const caja = CAJAS.find(q => !c.objeto && q.z > c.z && q.z - c.z < 1500 && Math.abs(q.x - Math.sin(c.z / 2300 + c.fase) * .6) < .4);
+  const destino = caja ? caja.x : Math.sin(c.z / 2300 + c.fase) * .6;
   return Math.max(-1, Math.min(1, (destino - c.x) * 2.5 + curva(c.z + 300) * .55));
 }
 
@@ -71,6 +114,7 @@ function poner(e) {
   E = e;
   if (e.num !== num) {
     num = e.num; car = nuevoCarro(0); for (const k in remotos) delete remotos[k];
+    cascaras = []; tomadas = new Map(); vistos = new Set(); aviso = "";
     pcs = e.inicio && e.jugadores.length < 2 ? crearPcs(3) : [];
   }
   panel();
@@ -89,16 +133,17 @@ function leerRemoto(i) {
 function corredores(dt) {
   const l = [], s = sentado();
   E.jugadores.forEach((j, i) => {
-    if (i === s) { l.push({...car, nombre: j.nombre, color: COLORES[i], mio: true}); return; }
+    if (i === s) { l.push({...car, nombre: j.nombre, ...PILOTOS[i], mio: true, indice: i}); return; }
     const r = leerRemoto(i);
-    if (!r) { l.push({z: 0, x: -.6 + i * .4, v: 0, fin: 0, nombre: j.nombre, color: COLORES[i]}); return; }
+    if (!r) { l.push({z: 0, x: -.6 + i * .4, v: 0, fin: 0, nombre: j.nombre, ...PILOTOS[i], indice: i}); return; }
     const z = r.z + (r.fin ? 0 : r.v * Math.min(.6, (Date.now() - r.visto) / 1000));
     r.zv += (z - r.zv) * Math.min(1, dt * 8); r.xv += (r.x - r.xv) * Math.min(1, dt * 8);
-    l.push({z: r.zv, x: r.xv, v: r.v, fin: r.fin, nombre: j.nombre, color: COLORES[i]});
+    l.push({z: r.zv, x: r.xv, v: r.v, fin: r.fin, trompo: r.g, escudo: r.e, turbo: r.u, cascaras: r.c || [], cohete: r.k, nombre: j.nombre, ...PILOTOS[i], indice: i});
   });
-  return l.concat(pcs);
+  return l.concat(pcs.map(p => ({...p, real: p})));
 }
 const orden = l => [...l].sort((a, b) => (a.fin || 1e15) - (b.fin || 1e15) || b.z - a.z);
+const todasLasCascaras = l => cascaras.concat(...l.filter(c => !c.real).map(c => c.cascaras || []));
 
 // ---------------------------------------------------------------- panel
 const el = (tag, props, padre) => { const n = Object.assign(document.createElement(tag), props); padre.appendChild(n); return n; };
@@ -112,7 +157,7 @@ function panel() {
   });
   const s = sentado();
   $("info").textContent = !E.jugadores.length ? "La pista está libre" : "Pilotos: " + E.jugadores.map(j => j.nombre).join(", ") + (E.inicio ? "" : " · esperando la salida");
-  if (s < 0 && mesa === casa && E.jugadores.length < 4 && !E.inicio) boton(E.jugadores.length ? "Unirme a la carrera" : "Tomar un carro", () => { const n = copia(E); n.jugadores.push({...yo}); guardar(n); });
+  if (s < 0 && mesa === casa && E.jugadores.length < 4 && !E.inicio) boton(E.jugadores.length ? "Unirme a la carrera" : "Tomar un kart", () => { const n = copia(E); n.jugadores.push({...yo}); guardar(n); });
   if (s >= 0) {
     if (!E.inicio) boton(E.jugadores.length > 1 ? "¡Correr!" : "Correr contra la PC", () => { const n = copia(E); n.num++; n.inicio = Date.now() + 4000; guardar(n); });
     else boton("Reiniciar carrera", () => { const n = copia(E); n.num++; n.inicio = 0; guardar(n); });
@@ -125,26 +170,34 @@ function panel() {
 
 // ---------------------------------------------------------------- dibujo pseudo 3D
 function trapecio(x1, y1, w1, x2, y2, w2, c) { g.fillStyle = c; g.beginPath(); g.moveTo(x1 - w1, y1); g.lineTo(x1 + w1, y1); g.lineTo(x2 + w2, y2); g.lineTo(x2 - w2, y2); g.fill(); }
-function auto(x, y, s, color, nombre, giro) {
-  const w = 150 * s, h = 76 * s;
+function bola(x, y, r, c) { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+function kart(x, y, s, c, nombre, giro) {
+  const w = 130 * s;
   if (w < 3) return;
-  g.fillStyle = "#0007"; g.beginPath(); g.ellipse(x, y, w * .62, h * .17, 0, 0, 7); g.fill();
-  g.fillStyle = "#14141a"; g.fillRect(x - w * .56, y - h * .38, w * .2, h * .4); g.fillRect(x + w * .36, y - h * .38, w * .2, h * .4);
-  g.fillStyle = color; g.beginPath(); g.roundRect(x - w / 2, y - h * .66, w, h * .55, h * .14); g.fill();
-  g.beginPath(); g.moveTo(x - w * .34, y - h * .62); g.lineTo(x - w * .23 + giro * w * .05, y - h); g.lineTo(x + w * .23 + giro * w * .05, y - h); g.lineTo(x + w * .34, y - h * .62); g.fill();
-  g.fillStyle = "#1b3148"; g.beginPath(); g.moveTo(x - w * .27, y - h * .64); g.lineTo(x - w * .19 + giro * w * .05, y - h * .93); g.lineTo(x + w * .19 + giro * w * .05, y - h * .93); g.lineTo(x + w * .27, y - h * .64); g.fill();
-  g.fillStyle = "#ff3b3b"; g.fillRect(x - w * .44, y - h * .52, w * .17, h * .11); g.fillRect(x + w * .27, y - h * .52, w * .17, h * .11);
-  g.fillStyle = "#eee"; g.fillRect(x - w * .13, y - h * .36, w * .26, h * .15);
-  if (nombre) { g.fillStyle = "#fff"; g.font = "bold " + Math.max(9, 15 * s) + "px system-ui"; g.textAlign = "center"; g.fillText(nombre, x, y - h - 6); }
+  const vuelta = c.trompo > 0 ? (Date.now() / 45) % 6.28 : giro * .08;
+  g.fillStyle = "#0007"; g.beginPath(); g.ellipse(x, y, w * .7, w * .13, 0, 0, 7); g.fill();
+  g.save(); g.translate(x, y - w * .3); g.rotate(c.trompo > 0 ? vuelta : giro * .07); g.scale(c.trompo > 0 ? Math.cos(vuelta) || .1 : 1, 1);
+  for (const l of [-1, 1]) { g.fillStyle = "#15151c"; g.beginPath(); g.roundRect(l * w * .48 - w * .13, -w * .02, w * .26, w * .32, w * .08); g.fill(); bola(l * w * .48, w * .14, w * .06, "#9aa0ae"); }
+  g.fillStyle = c.color; g.beginPath(); g.roundRect(-w * .42, -w * .06, w * .84, w * .27, w * .09); g.fill();
+  g.fillStyle = "#c9ced8"; g.fillRect(-w * .3, w * .17, w * .6, w * .07);
+  for (const l of [-1, 1]) { bola(l * w * .17, w * .24, w * .055, "#33333d"); if (c.turbo > 0) bola(l * w * .17 + Math.random() * 4 - 2, w * .3, w * (.08 + Math.random() * .07), Math.random() < .5 ? "#ffd35a" : "#ff6a1a"); }
+  g.fillStyle = c.color; g.beginPath(); g.roundRect(-w * .19, -w * .3, w * .38, w * .3, w * .12); g.fill();   // torso
+  bola(-w * .2, -w * .12, w * .06, "#f2c9a8"); bola(w * .2, -w * .12, w * .06, "#f2c9a8");
+  bola(0, -w * .46, w * .2, c.casco); g.fillStyle = c.color; g.fillRect(-w * .035, -w * .66, w * .07, w * .38);
+  g.fillStyle = "#1b3148"; g.fillRect(-w * .15, -w * .5, w * .3, w * .06);
+  g.restore();
+  if (c.escudo > 0) { g.strokeStyle = "#7fe3ff"; g.lineWidth = Math.max(1, 5 * s); g.beginPath(); g.arc(x, y - w * .45, w * .68, 0, 7); g.stroke(); g.fillStyle = "#7fe3ff22"; g.fill(); }
+  if (nombre) { g.fillStyle = "#fff"; g.font = "bold " + Math.max(9, 15 * s) + "px system-ui"; g.textAlign = "center"; g.fillText(nombre, x, y - w * 1.08); }
 }
 function dibujar(l) {
-  const ancla = sentado() >= 0 ? l.find(c => c.mio) : orden(l)[0] || {z: 0, x: 0, v: 0};
-  const z = ancla.z, camx = ancla.x, HOR = 190;
-  const cielo = g.createLinearGradient(0, 0, 0, HOR); cielo.addColorStop(0, "#2b4a8f"); cielo.addColorStop(1, "#f3a76a");
+  const ancla = sentado() >= 0 ? l.find(c => c.mio) : orden(l)[0] || {z: 0, x: 0, v: 0, ...PILOTOS[0]};
+  const z = ancla.z, camx = ancla.x, HOR = 190, reloj = Date.now() / 1000;
+  const cielo = g.createLinearGradient(0, 0, 0, HOR); cielo.addColorStop(0, "#3aa0f0"); cielo.addColorStop(1, "#c8f0ff");
   g.fillStyle = cielo; g.fillRect(0, 0, 800, HOR);
   const giroFondo = curva(z) * 40 + z / 90;
-  g.fillStyle = "#ffe08a"; g.beginPath(); g.arc(620 - curva(z) * 30, 80, 30, 0, 7); g.fill();
-  for (let k = 0; k < 9; k++) { const x = ((k * 140 - giroFondo) % 1260 + 1260) % 1260 - 220; g.fillStyle = k % 2 ? "#3b3f6b" : "#4b4a7a"; g.beginPath(); g.moveTo(x, HOR); g.lineTo(x + 120, HOR - 45 - k % 3 * 22); g.lineTo(x + 250, HOR); g.fill(); }
+  bola(620 - curva(z) * 30, 70, 32, "#ffe45a");
+  for (let k = 0; k < 6; k++) { const x = ((k * 230 - giroFondo * .5) % 1380 + 1380) % 1380 - 220; for (const [dx, r] of [[0, 20], [24, 27], [52, 18]]) bola(x + dx, 55 + k % 3 * 28, r, "#ffffffd0"); }
+  for (let k = 0; k < 9; k++) { const x = ((k * 140 - giroFondo) % 1260 + 1260) % 1260 - 220; g.fillStyle = k % 2 ? "#4fb25a" : "#69c96a"; g.beginPath(); g.ellipse(x + 120, HOR, 130, 42 + k % 3 * 22, 0, Math.PI, 0); g.fill(); }
   const SEG = 200, N = 60, puntos = [];
   const base = z - (z % SEG);
   let desvio = 0, pend = 0;
@@ -154,54 +207,79 @@ function dibujar(l) {
     pend += curva(zz) * 11; desvio += pend;
   }
   for (let i = N - 1; i >= 0; i--) {
-    const a = puntos[i], b = puntos[i + 1], par = Math.floor(a.zz / SEG) % 2;
-    g.fillStyle = par ? "#3f8f45" : "#37823d"; g.fillRect(0, b.y, 800, a.y - b.y + 1);
-    trapecio(a.x, a.y, a.w * 1.16, b.x, b.y, b.w * 1.16, par ? "#e8e8ee" : "#d6383f");
-    trapecio(a.x, a.y, a.w, b.x, b.y, b.w, par ? "#5a5d68" : "#53565f");
-    if (par) for (const k of [-.33, .33]) trapecio(a.x + a.w * k, a.y, a.w * .015, b.x + b.w * k, b.y, b.w * .015, "#f4f4f8");
-    if (a.zz % VUELTA < SEG) { for (let q = 0; q < 10; q++) trapecio(a.x - a.w + a.w * (q + .5) / 5, a.y, a.w / 10, b.x - b.w + b.w * (q + .5) / 5, b.y, b.w / 10, q % 2 ? "#111" : "#fff"); }
-    const idx = Math.floor(a.zz / SEG);
+    const a = puntos[i], b = puntos[i + 1], idx = Math.floor(a.zz / SEG), par = idx % 2;
+    g.fillStyle = par ? "#5cc453" : "#4db647"; g.fillRect(0, b.y, 800, a.y - b.y + 1);
+    trapecio(a.x, a.y, a.w * 1.18, b.x, b.y, b.w * 1.18, ["#ff4d5e", "#ffffff", "#ffd35a", "#ffffff", "#4da6ff", "#ffffff"][idx % 6]);
+    trapecio(a.x, a.y, a.w, b.x, b.y, b.w, par ? "#6b6e7c" : "#646775");
+    if (par) for (const k of [-.33, .33]) trapecio(a.x + a.w * k, a.y, a.w * .014, b.x + b.w * k, b.y, b.w * .014, "#ffffffaa");
+    if (a.zz % VUELTA < SEG) for (let q = 0; q < 10; q++) trapecio(a.x - a.w + a.w * (q + .5) / 5, a.y, a.w / 10, b.x - b.w + b.w * (q + .5) / 5, b.y, b.w / 10, q % 2 ? "#111" : "#fff");
     if (idx % 4 === 0) for (const lado of [-1, 1]) {
-      const tx = a.x + lado * a.w * (1.55 + (idx % 3) * .35), th = 230 * a.s;
-      g.fillStyle = "#6b4428"; g.fillRect(tx - 7 * a.s, a.y - th * .4, 14 * a.s, th * .4);
-      g.fillStyle = ["#1f6b3a", "#2f8a4a", "#c96f9c"][idx % 3 === 2 && lado > 0 ? 2 : idx % 2];
-      g.beginPath(); g.moveTo(tx - 55 * a.s, a.y - th * .3); g.lineTo(tx, a.y - th); g.lineTo(tx + 55 * a.s, a.y - th * .3); g.fill();
+      const tx = a.x + lado * a.w * (1.6 + (idx % 3) * .35), th = 220 * a.s;
+      g.fillStyle = "#8a5a32"; g.fillRect(tx - 8 * a.s, a.y - th * .5, 16 * a.s, th * .5);
+      const copa = idx % 12 === 0 ? "#ff8fc0" : "#2f9a45";
+      bola(tx, a.y - th * .7, 46 * a.s, copa); bola(tx - 28 * a.s, a.y - th * .52, 32 * a.s, copa); bola(tx + 28 * a.s, a.y - th * .52, 32 * a.s, copa);
     }
   }
-  const otros = l.filter(c => c !== ancla && c.z - z > -150 && c.z - z < 9000).sort((a, b) => b.z - a.z);
-  for (const c of otros) {
-    const d = c.z - z + 330, s = 330 / Math.max(120, d);
-    const i = Math.max(0, Math.min(N - 1, Math.floor((c.z - base) / SEG))), a = puntos[i], b = puntos[i + 1], f = Math.max(0, Math.min(1, (c.z - a.zz) / SEG));
-    auto(a.x + (b.x - a.x) * f + c.x * (a.w + (b.w - a.w) * f), Math.min(448, HOR + 250 * s), s, c.color, c.nombre, 0);
-  }
-  if (l.length) auto(400, 440, 1, ancla.color || COLORES[0], sentado() >= 0 ? "" : ancla.nombre, (teclas.der ? 1 : 0) - (teclas.izq ? 1 : 0));
+  const enPantalla = (zz, x) => {
+    const d = zz - z + 330, s = 330 / Math.max(120, d), i = Math.max(0, Math.min(N - 1, Math.floor((zz - base) / SEG))), a = puntos[i], b = puntos[i + 1], f = Math.max(0, Math.min(1, (zz - a.zz) / SEG));
+    return [a.x + (b.x - a.x) * f + x * (a.w + (b.w - a.w) * f), Math.min(448, HOR + 250 * s), s];
+  };
+  const cosas = [];
+  for (const q of CAJAS) if (q.z - z > -100 && q.z - z < 8000 && !tomadas.has(q.id + "|yo")) cosas.push({z: q.z, f: () => {
+    const [x, y, s] = enPantalla(q.z, q.x), t = 62 * s;
+    if (t < 3) return;
+    g.save(); g.translate(x, y - t * 1.1 + Math.sin(reloj * 4 + q.z) * t * .1); g.rotate(Math.sin(reloj * 3 + q.x) * .25);
+    g.fillStyle = "hsla(" + Math.round(reloj * 120 + q.x * 90) % 360 + ",90%,62%,.88)"; g.beginPath(); g.roundRect(-t / 2, -t / 2, t, t, t * .2); g.fill();
+    g.strokeStyle = "#fff"; g.lineWidth = Math.max(1, t * .08); g.stroke();
+    g.fillStyle = "#fff"; g.font = "bold " + Math.round(t * .75) + "px system-ui"; g.textAlign = "center"; g.fillText("★", 0, t * .27); g.restore();
+  }});
+  for (const d of todasLasCascaras(l)) if (d.z - z > -100 && d.z - z < 6000) cosas.push({z: d.z, f: () => {
+    const [x, y, s] = enPantalla(d.z, d.x); g.font = Math.max(5, Math.round(58 * s)) + "px system-ui"; g.textAlign = "center"; g.fillText("🍌", x, y);
+  }});
+  for (const c of l) if (c !== ancla && c.z - z > -150 && c.z - z < 9000) cosas.push({z: c.z, f: () => { const [x, y, s] = enPantalla(c.z, c.x); kart(x, y, s, c, c.nombre, 0); }});
+  cosas.sort((a, b) => b.z - a.z).forEach(c => c.f());
+  const propio = sentado() >= 0 ? car : ancla;
+  if (l.length) kart(400, 432, 1, {...propio, color: ancla.color, casco: ancla.casco}, sentado() >= 0 ? "" : ancla.nombre, (teclas.der ? 1 : 0) - (teclas.izq ? 1 : 0));
+  if (sentado() >= 0 && car.derrape > .15) for (let k = 0; k < 10; k++) bola(400 + (k % 2 ? 62 : -62) + Math.random() * 26 - 13, 420 + Math.random() * 18, 3 + Math.random() * 4, car.derrape > .7 ? "#ff8a1a" : "#7fd4ff");
   g.textAlign = "left"; g.font = "bold 15px system-ui";
   g.fillStyle = "#0009"; g.fillRect(8, 8, 190, 26 + l.length * 20);
   g.fillStyle = "#ffd35a"; g.fillText("Vuelta " + Math.min(3, Math.floor(Math.max(0, z) / VUELTA) + 1) + "/3", 18, 28);
   orden(l).forEach((c, i) => { g.fillStyle = c.color; g.fillRect(18, 38 + i * 20, 10, 10); g.fillStyle = "#fff"; g.fillText((i + 1) + ". " + c.nombre + (c.fin ? " 🏁" : ""), 34, 48 + i * 20); });
   if (sentado() >= 0) {
-    g.fillStyle = "#0009"; g.fillRect(620, 8, 172, 54);
-    g.fillStyle = "#fff"; g.font = "bold 22px system-ui"; g.fillText(Math.round(car.v / 12) + " km/h", 634, 32);
-    g.fillStyle = "#333"; g.fillRect(634, 42, 144, 11); g.fillStyle = "#37d0ff"; g.fillRect(634, 42, 1.44 * car.nitro, 11);
+    g.fillStyle = "#0009"; g.beginPath(); g.roundRect(362, 8, 76, 66, 12); g.fill(); g.strokeStyle = "#ffd35a"; g.lineWidth = 3; g.stroke();
+    g.textAlign = "center"; g.font = "38px system-ui"; g.fillStyle = "#fff"; g.fillText(car.objeto ? OBJETOS[car.objeto] : "·", 400, 55);
+    g.fillStyle = "#0009"; g.fillRect(660, 8, 132, 38); g.fillStyle = "#fff"; g.font = "bold 22px system-ui"; g.fillText(Math.round(car.v / 12) + " km/h", 726, 35);
   }
   g.textAlign = "center"; g.fillStyle = "#fff";
   const falta = E.inicio - Date.now();
-  if (!E.inicio) { g.font = "bold 28px system-ui"; g.fillText(E.jugadores.length ? "Esperando la salida" : "Toma un carro para correr", 400, 130); }
-  else if (falta > -900) { g.font = "bold 90px system-ui"; g.fillText(falta > 0 ? Math.min(3, Math.ceil(falta / 1000)) : "¡YA!", 400, 150); }
-  else if (sentado() >= 0 && car.fin) { g.font = "bold 44px system-ui"; g.fillText(orden(l)[0].mio ? "🏆 ¡GANASTE!" : "Llegaste en el puesto " + (orden(l).findIndex(c => c.mio) + 1), 400, 140); }
+  if (Date.now() < avisoHasta) { g.font = "bold 24px system-ui"; g.strokeStyle = "#000a"; g.lineWidth = 5; g.strokeText(aviso, 400, 115); g.fillText(aviso, 400, 115); }
+  g.strokeStyle = "#000a"; g.lineWidth = 7;
+  const grande = (t, tam) => { g.font = "bold " + tam + "px system-ui"; g.strokeText(t, 400, 150); g.fillText(t, 400, 150); };
+  if (!E.inicio) grande(E.jugadores.length ? "Esperando la salida" : "Toma un kart para correr", 30);
+  else if (falta > -900) grande(falta > 0 ? Math.min(3, Math.ceil(falta / 1000)) : "¡YA!", 90);
+  else if (sentado() >= 0 && car.fin) grande(orden(l)[0].mio ? "🏆 ¡GANASTE!" : "Llegaste en el puesto " + (orden(l).findIndex(c => c.mio) + 1), 42);
 }
 function paso(dt, ahora) {
-  const corre = E.inicio && ahora >= E.inicio, s = sentado();
-  if (corre) {
-    if (s >= 0) {
-      mover(car, dt, (teclas.der ? 1 : 0) - (teclas.izq ? 1 : 0), teclas.freno, teclas.nitro, ahora);
-      for (const o of corredores(0)) if (!o.mio && Math.abs(o.z - car.z) < 120 && Math.abs(o.x - car.x) < .38 && car.v > o.v) { car.v = Math.max(300, o.v * .75); car.x += car.x < o.x ? -.12 : .12; }
+  if (!(E.inicio && ahora >= E.inicio)) return;
+  const s = sentado(), l = corredores(dt), peligros = todasLasCascaras(l);
+  if (s >= 0) {
+    mover(car, dt, (teclas.der ? 1 : 0) - (teclas.izq ? 1 : 0), teclas.freno, ahora);
+    recoger(car, ahora); chocarCascaras(car, peligros);
+    if (teclas.usar) { teclas.usar = false; usar(car, l.filter(c => !c.mio), ahora); }
+    for (const o of l) {
+      if (o.mio) continue;
+      if (Math.abs(o.z - car.z) < 120 && Math.abs(o.x - car.x) < .38 && car.v > o.v) { car.v = Math.max(300, o.v * .8); car.x += car.x < o.x ? -.14 : .14; }
+      if (o.cohete && o.cohete.a === s && !vistos.has(o.cohete.id)) { vistos.add(o.cohete.id); golpear(car, "¡" + o.nombre + " te dio con un cohete!"); }
     }
-    for (const p of pcs) mover(p, dt, pcGiro(p), false, false, ahora);
   }
-  if (s >= 0 && enLinea && E.inicio && ahora - ultimoEnvio > 200) {
+  for (const p of pcs) {
+    mover(p, dt, pcGiro(p), false, ahora); recoger(p, ahora); chocarCascaras(p, peligros);
+    if (p.objeto && ahora > p.usarEn) usar(p, l.filter(c => c.real !== p).map(c => c.mio ? {...c, real: car} : c), ahora);
+  }
+  if (s >= 0 && enLinea && ahora - ultimoEnvio > 200) {
     ultimoEnvio = ahora;
-    WA.state.saveVariable(mesa + "_p" + s, JSON.stringify({num: E.num, s: ahora, z: Math.round(car.z), x: +car.x.toFixed(2), v: Math.round(car.v), fin: car.fin})).catch(console.error);
+    WA.state.saveVariable(mesa + "_p" + s, JSON.stringify({num: E.num, s: ahora, z: Math.round(car.z), x: +car.x.toFixed(2), v: Math.round(car.v), fin: car.fin,
+      g: +car.trompo.toFixed(1), e: +car.escudo.toFixed(1), u: +car.turbo.toFixed(1), c: car.cascaras, k: car.cohete})).catch(console.error);
   }
 }
 function ciclo(t) {
@@ -209,19 +287,27 @@ function ciclo(t) {
   if (E) { paso(dt, Date.now()); dibujar(corredores(dt)); }
   requestAnimationFrame(ciclo);
 }
-const MAPA = {ArrowLeft: "izq", ArrowRight: "der", ArrowDown: "freno", " ": "nitro", ArrowUp: "nitro"};
-addEventListener("keydown", e => { if (MAPA[e.key]) { e.preventDefault(); teclas[MAPA[e.key]] = true; } });
+const MAPA = {ArrowLeft: "izq", ArrowRight: "der", ArrowDown: "freno", " ": "usar", ArrowUp: "usar"};
+addEventListener("keydown", e => { if (MAPA[e.key]) { e.preventDefault(); if (!(e.repeat && MAPA[e.key] === "usar")) teclas[MAPA[e.key]] = true; } });
 addEventListener("keyup", e => { if (MAPA[e.key]) teclas[MAPA[e.key]] = false; });
 for (const b of $("mandos").children) { b.onpointerdown = () => teclas[b.dataset.k] = true; b.onpointerup = b.onpointerleave = b.onpointercancel = () => teclas[b.dataset.k] = false; }
 setInterval(() => { if (E && abandonada(E)) panel(); }, 15000);
-function sinConexion() { if (E) return; poner(vacio()); $("info").textContent = "Sin conexión con WorkAdventure: toma un carro y corre contra la PC"; }
+function sinConexion() { if (E) return; poner(vacio()); $("info").textContent = "Sin conexión con WorkAdventure: toma un kart y corre contra la PC"; }
 
 if (location.search.includes("prueba")) {
-  const l = crearPcs(3);
-  let t = 0;
-  while (t < 200 && !l.every(c => c.fin)) { t += 1 / 30; for (const c of l) mover(c, 1 / 30, pcGiro(c), false, false, t); }
-  const e = vacio(); e.num = 1; e.jugadores = [{...yo}]; e.inicio = Date.now() - 20000; poner(e); car.z = 9000; car.v = 1900; pcs.forEach((p, i) => { p.z = 9400 + i * 700; p.v = 1800; });
-  document.title = "PRUEBA llegan " + l.filter(c => c.fin).length + "/3 en " + Math.round(t) + "s";
+  const r = [];
+  const a = nuevoCarro(0), b = {...nuevoCarro(0), z: 3000}; a.objeto = "cohete"; usar(a, [{...b, real: b, nombre: "B"}], 0); r.push("cohete " + (b.trompo > 0));
+  const c = {...nuevoCarro(0), escudo: 5}; r.push("escudo " + (!golpear(c, "") && c.trompo === 0));
+  const d = {...nuevoCarro(0), z: 1000}; chocarCascaras(d, [{id: "x", z: 1000, x: 0}]); r.push("cascara " + (d.trompo > 0));
+  const e0 = {...nuevoCarro(0), v: 1800}; for (let k = 0; k < 45; k++) mover(e0, 1 / 30, 1, true, 0); mover(e0, 1 / 30, 0, false, 0); r.push("derrape " + (e0.turbo > 0));
+  E = {...vacio(), inicio: 1}; car = nuevoCarro(0); pcs = crearPcs(3);
+  let t = 2, usados = 0;
+  while (t < 300000 && !pcs.every(p => p.fin)) { t += 33; const antesObj = pcs.filter(p => p.objeto).length; paso(1 / 30, t); if (pcs.filter(p => p.objeto).length < antesObj) usados++; }
+  r.push("llegan " + pcs.filter(p => p.fin).length + "/3 en " + Math.round(t / 1000) + "s objetos " + (usados > 3));
+  num = -1; E = null;
+  const e = vacio(); e.num = 1; e.jugadores = [{...yo}]; e.inicio = Date.now() - 20000; poner(e);
+  Object.assign(car, {z: 3900, v: 1900, objeto: "cohete"}); pcs.forEach((p, i) => { p.z = 4500 + i * 800; p.v = 1800; p.x = [-.5, .45, 0][i]; }); pcs[0].escudo = 5; cascaras = [{id: "y", z: 4700, x: .3}];
+  document.title = "PRUEBA " + r.join(" | ");
 } else {
   let origen = "https://play.workadventu.re";
   try { if (document.referrer) origen = new URL(document.referrer).origin; } catch {}
