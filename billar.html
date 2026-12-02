@@ -12,10 +12,14 @@
   #jug span{display:inline-block;background:#0006;border-radius:20px;padding:5px 12px;margin:3px;font-size:13px}
   #jug span.turno{background:#ffd35a;color:#222;font-weight:700}
   .btn{font-size:14px;font-weight:700;padding:9px 15px;margin:4px;border:0;border-radius:20px;background:#fff;color:#2b1c10;cursor:pointer;box-shadow:0 4px 0 #0006}
+  #mesas{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:6px}
+  #mesas button{font-size:12px;border:2px solid #fff4;border-radius:14px;background:#0006;color:#fff;padding:5px 10px;cursor:pointer}
+  #mesas button.activa{background:#fff;color:#222;border-color:#ffd35a;font-weight:700}
 </style>
 </head>
 <body>
 <h1>BILLAR</h1>
+<div id="mesas"></div>
 <div id="jug"></div>
 <div id="info">Conectando...</div>
 <canvas id="c" width="840" height="440"></canvas>
@@ -25,7 +29,29 @@
 const R = 11, W = 800, H = 400, M = 20;
 const COL = ["#fff", "#f2c21a", "#2457c5", "#d6322e", "#6b2fa0", "#ef7d1a", "#1f8a4c", "#8e2430", "#111"];
 const TRONERAS = [[0, 0], [W / 2, -4], [W, 0], [0, H], [W / 2, H + 4], [W, H]];
-const mesa = location.hash.slice(1) || "billar1";
+const MESAS = ["Casa UGP", "Phoenix", "Ex-Megacentro", "Plaza"], PREFIJO = "billar", ABANDONO = 180000;
+const casa = location.hash.slice(1) || PREFIJO + "1";    // mesa fisica en la que se abrio el juego
+let mesa = casa;                                         // mesa que se esta viendo
+const locales = {};
+const traer = m => enLinea ? leer(WA.state.loadVariable(m)) : (locales[m] || vacio());
+const abandonada = e => e.jugadores.length > 0 && Date.now() - (e.t || 0) > ABANDONO;
+function guardarEn(m, e) {
+  e.t = Date.now(); locales[m] = e;
+  if (enLinea) WA.state.saveVariable(m, JSON.stringify(e)).catch(console.error);
+}
+function pintarMesas(vistaActual) {
+  const barra = document.getElementById("mesas"); barra.textContent = "";
+  MESAS.forEach((nombre, i) => {
+    const m = PREFIJO + (i + 1), e = m === mesa ? vistaActual : traer(m), b = document.createElement("button");
+    b.textContent = nombre + (m === casa ? " (tu mesa)" : "") + " · " + (e.jugadores.length ? e.jugadores.length + " jugando" : "libre");
+    b.className = m === mesa ? "activa" : ""; b.onclick = () => ver(m); barra.appendChild(b);
+  });
+}
+function identificar() {
+  // el mismo jugador conserva su asiento si cierra y vuelve a abrir el juego
+  if (WA.player.playerId !== undefined) yo.id = "j" + WA.player.playerId;
+  yo.nombre = WA.player.name || "Jugador"; enLinea = true;
+}
 const yo = {id: Math.random().toString(36).slice(2, 9), nombre: "Tú"};
 const lienzo = document.getElementById("c"), g = lienzo.getContext("2d");
 const $ = id => document.getElementById(id);
@@ -38,7 +64,7 @@ function formacion() {
   for (let f = 0; f < 5; f++) for (let i = 0; i <= f; i++) b.push({n: orden[k++], x: 560 + f * R * 1.76, y: 200 - f * (R + .15) + i * (R + .15) * 2});
   return b;
 }
-const vacio = () => ({num: 0, jugadores: [], bolas: formacion(), turno: 0, grupos: [null, null], fin: false, mensaje: "", tiro: null});
+const vacio = () => ({t: 0, num: 0, pos: [1, 0], jugadores: [], bolas: formacion(), turno: 0, grupos: [null, null], fin: false, mensaje: "", tiro: null});
 const mover = b => b.map(q => ({n: q.n, x: q.x, y: q.y, vx: 0, vy: 0, fuera: !!q.fuera}));
 function golpear(b, ang, fuerza) { b[0].vx = Math.cos(ang) * fuerza; b[0].vy = Math.sin(ang) * fuerza; }
 function paso(b, caidas) {
@@ -71,32 +97,50 @@ function paso(b, caidas) {
   }
   return activo;
 }
+const equipo = i => i % 2;
+const miembros = (e, k) => e.jugadores.map((_, i) => i).filter(i => equipo(i) === k);
+const nombres = (e, k) => miembros(e, k).map(i => e.jugadores[i].nombre).join(" y ");
+function cederTurno(s, k) {                       // pasa al otro equipo, alternando sus integrantes
+  const m = miembros(s, 1 - k);
+  s.turno = m[s.pos[1 - k] % m.length]; s.pos[1 - k]++;
+}
+function salir(e, id) {
+  const i = e.jugadores.findIndex(j => j.id === id);
+  if (i < 0) return e;
+  const quien = e.jugadores[i].nombre;
+  e.jugadores.splice(i, 1);
+  if (!e.jugadores.some(j => !j.bot)) { const v = vacio(); v.num = e.num + 2; return v; }
+  if (e.jugadores.length < 2) e.grupos = [null, null];
+  e.turno = (e.turno > i ? e.turno - 1 : e.turno) % e.jugadores.length;
+  e.mensaje = quien + " se levantó"; e.num += 2; e.tiro = null;
+  return e;
+}
 function resolver(e, ang, fuerza) {
   const b = mover(e.bolas), caidas = [];
   golpear(b, ang, fuerza);
   for (let i = 0; i < 3000 && paso(b, caidas); i++);
-  const s = JSON.parse(JSON.stringify(e)), solo = e.jugadores.length < 2, yoT = e.turno;
+  const s = JSON.parse(JSON.stringify(e)), solo = e.jugadores.length < 2, yoT = equipo(e.turno);
   s.num++; s.tiro = {a: ang, f: fuerza, antes: e.bolas};
   const falta = caidas.includes(0), tipo = n => n < 8 ? "lisas" : "rayadas";
   const propias = caidas.filter(n => n && n !== 8);
   if (!solo && !s.grupos[yoT] && propias.length && !falta) { s.grupos[yoT] = tipo(propias[0]); s.grupos[1 - yoT] = s.grupos[yoT] === "lisas" ? "rayadas" : "lisas"; }
-  const quien = e.jugadores[yoT] ? e.jugadores[yoT].nombre : "Jugador";
+  const quien = e.jugadores[e.turno] ? e.jugadores[e.turno].nombre : "Jugador";
   if (caidas.includes(8)) {
     const quedaban = e.bolas.some(q => !q.fuera && q.n && q.n !== 8 && (solo || !e.grupos[yoT] || tipo(q.n) === e.grupos[yoT]));
     s.fin = true;
     const gana = !quedaban && !falta ? yoT : 1 - yoT;
-    s.mensaje = solo ? (quedaban || falta ? "La 8 entró antes de tiempo" : "¡Mesa limpia!") : "¡Ganó " + e.jugadores[gana].nombre + "!";
+    s.mensaje = solo ? (quedaban || falta ? "La 8 entró antes de tiempo" : "¡Mesa limpia!") : "¡Ganó " + nombres(e, gana) + "!";
   } else {
     const acierta = !falta && propias.some(n => solo || !s.grupos[yoT] || tipo(n) === s.grupos[yoT]);
     s.mensaje = falta ? "Falta: la blanca entró" : propias.length ? quien + " metió la " + propias.join(", ") : "";
-    if (!solo && !acierta) s.turno = 1 - yoT;
+    if (!solo && !acierta) cederTurno(s, yoT);
   }
   if (falta) { const w = b[0]; w.fuera = false; w.x = 200; w.y = 200; while (b.some(q => q !== w && !q.fuera && (q.x - w.x) ** 2 + (q.y - w.y) ** 2 < 4 * R * R)) w.x -= R; }
   s.bolas = b.map(q => ({n: q.n, x: q.x, y: q.y, fuera: q.fuera}));
   return s;
 }
 function pensar(e) {
-  const b = e.bolas, w = b[0], grupo = e.grupos[e.turno];
+  const b = e.bolas, w = b[0], grupo = e.grupos[equipo(e.turno)];
   let obj = b.filter(q => !q.fuera && q.n && q.n !== 8 && (!grupo || (q.n < 8 ? "lisas" : "rayadas") === grupo));
   if (!obj.length) obj = b.filter(q => !q.fuera && q.n === 8);
   let mejor = null;
@@ -111,11 +155,8 @@ function pensar(e) {
 }
 
 // ---------------------------------------------------------------- pantalla
-function guardar(e) {
-  E = e;
-  if (enLinea) WA.state.saveVariable(mesa, JSON.stringify(e)).catch(console.error);
-  actualizar();
-}
+function guardar(e) { E = e; guardarEn(mesa, e); actualizar(); }
+function ver(m) { mesa = m; apunta = null; iniciar(traer(m)); }
 function actualizar() {
   if (E.num !== visto) {
     if (E.tiro && E.num === visto + 1) { anim = mover(E.tiro.antes); golpear(anim, E.tiro.a, E.tiro.f); }
@@ -131,13 +172,22 @@ const sentado = () => E.jugadores.findIndex(j => j.id === yo.id);
 const miTurno = () => E && !anim && !E.fin && sentado() === E.turno && E.jugadores.length > 0;
 function panel() {
   $("jug").textContent = ""; $("acciones").textContent = "";
-  E.jugadores.forEach((j, i) => el("span", {textContent: j.nombre + (E.grupos[i] ? " (" + E.grupos[i] + ")" : ""), className: i === E.turno && !E.fin ? "turno" : ""}, $("jug")));
+  E.jugadores.forEach((j, i) => el("span", {textContent: "Equipo " + "AB"[equipo(i)] + ": " + j.nombre + (E.grupos[equipo(i)] ? " (" + E.grupos[equipo(i)] + ")" : ""),
+    className: i === E.turno && !E.fin ? "turno" : ""}, $("jug")));
   $("info").textContent = (E.mensaje ? E.mensaje + ". " : "") + (!E.jugadores.length ? "La mesa está libre" : E.fin || anim ? "" : miTurno() ? "¡Tu turno!" : "Turno de " + E.jugadores[E.turno].nombre);
-  if (sentado() < 0 && E.jugadores.length < 2) boton(E.jugadores.length ? "Unirme a la partida" : "Sentarme", () => {
+  if (sentado() < 0 && mesa === casa && E.jugadores.length < 4 && !E.jugadores.some(j => j.bot)) boton(E.jugadores.length ? "Unirme a la partida" : "Sentarme", () => {
     const n = JSON.parse(JSON.stringify(E)); n.jugadores.push({...yo}); guardar(n); });
   if (sentado() === 0 && E.jugadores.length === 1) boton("Jugar contra la PC", () => {
     const n = vacio(); n.jugadores = [{...yo}, {id: "pc", nombre: "PC", bot: true}]; n.num = E.num + 2; guardar(n); });
-  boton(E.fin ? "Nueva partida" : "Reiniciar mesa", () => { const n = vacio(); n.num = E.num + 2; guardar(n); });
+  if (sentado() >= 0) {
+    boton(E.fin ? "Nueva partida" : "Reiniciar mesa", () => {
+      const n = vacio(); n.num = E.num + 2; n.jugadores = E.jugadores; guardar(n); });
+    boton("Levantarme", () => guardar(salir(JSON.parse(JSON.stringify(E)), yo.id)));
+  } else {
+    if (abandonada(E)) boton("Liberar mesa abandonada", () => { const n = vacio(); n.num = E.num + 2; guardar(n); });
+    if (E.jugadores.length) el("div", {textContent: "Estás de espectador en esta mesa", style: "font-size:13px;opacity:.8"}, $("acciones"));
+  }
+  pintarMesas(E);
 }
 function punto(ev) {
   const r = lienzo.getBoundingClientRect();
@@ -184,9 +234,13 @@ function ciclo() {
   dibujar(); requestAnimationFrame(ciclo);
 }
 setInterval(() => {
-  if (!E || anim || E.fin || !E.jugadores[E.turno]?.bot || E.jugadores[0].id !== yo.id) return;
-  const t = pensar(E); guardar(resolver(E, t.a, t.f));
+  if (!E || anim) return;
+  const e = mesa === casa ? E : traer(casa);
+  if (e.fin || !e.jugadores[e.turno]?.bot || e.jugadores.find(j => !j.bot)?.id !== yo.id) return;
+  const t = pensar(e), n = resolver(e, t.a, t.f);
+  if (mesa === casa) guardar(n); else guardarEn(casa, n);
 }, 1200);
+setInterval(() => { if (E && !anim && abandonada(E)) panel(); }, 15000);
 
 function iniciar(e) { E = e; visto = e.num; vista = mover(e.bolas); anim = null; panel(); }
 function leer(v) { try { const e = JSON.parse(v); return e && e.bolas ? e : vacio(); } catch { return vacio(); } }
@@ -195,12 +249,14 @@ function sinConexion() { if (E) return; iniciar(vacio()); $("info").textContent 
 if (location.search.includes("prueba")) {
   let fin = 0, mal = 0;
   for (let p = 0; p < 15; p++) {
-    let e = vacio(); e.jugadores = [{id: "a", nombre: "A"}, {id: "b", nombre: "B"}];
+    let e = vacio(); e.jugadores = ["A", "B", "C", "D"].slice(0, 2 + p % 3).map(n => ({id: n, nombre: n}));
+    const turnos = new Set();
     for (let t = 0; t < 400 && !e.fin; t++) {
-      const k = pensar(e); e = resolver(e, k.a, k.f);
+      turnos.add(e.turno); const k = pensar(e); e = resolver(e, k.a, k.f);
       if (e.bolas.some(q => !q.fuera && !(q.x >= 0 && q.x <= W && q.y >= 0 && q.y <= H))) mal++;
     }
     if (e.fin) fin++;
+    if (turnos.size !== e.jugadores.length) mal += 1000;       // todos deben tener turno
   }
   const e = vacio(); e.jugadores = [{...yo}, {id: "pc", nombre: "PC", bot: true}]; iniciar(e); apunta = {x: 200, y: 200, a: 0, f: 9};
   document.title = "PRUEBA fin " + fin + "/15 fuera " + mal;
@@ -211,9 +267,11 @@ if (location.search.includes("prueba")) {
   s.src = origen + "/iframe_api.js";
   s.onerror = sinConexion;
   s.onload = () => WA.onInit().then(() => {
-    yo.nombre = WA.player.name || "Jugador"; enLinea = true;
-    iniciar(leer(WA.state.loadVariable(mesa)));
-    WA.state.onVariableChange(mesa).subscribe(v => { E = leer(v); actualizar(); });
+    identificar();
+    iniciar(traer(mesa));
+    MESAS.forEach((_, i) => WA.state.onVariableChange(PREFIJO + (i + 1)).subscribe(v => {
+      if (PREFIJO + (i + 1) === mesa) { E = leer(v); actualizar(); } else pintarMesas(E);
+    }));
   });
   document.head.appendChild(s);
   setTimeout(sinConexion, 5000);

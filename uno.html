@@ -54,9 +54,13 @@
   @keyframes grito{0%{transform:translate(-50%,-50%) scale(.2);opacity:0}20%{transform:translate(-50%,-50%) scale(1.2) rotate(-8deg);opacity:1}80%{opacity:1}100%{opacity:0}}
   .confeti{position:fixed;top:-12px;width:9px;height:14px;animation:caer linear forwards;z-index:15}
   @keyframes caer{to{transform:translateY(105vh) rotate(720deg)}}
+  #mesas{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:6px}
+  #mesas button{font-size:12px;border:2px solid #fff4;border-radius:14px;background:#0006;color:#fff;padding:5px 10px;cursor:pointer}
+  #mesas button.activa{background:#fff;color:#222;border-color:#ffd35a;font-weight:700}
 </style>
 </head>
 <body>
+<div id="mesas"></div>
 <div id="sala">
   <div id="mesa"></div>
   <div id="rivales"></div>
@@ -73,7 +77,29 @@ const HEX = {r: "#e0343e", a: "#eab010", v: "#25a04a", z: "#2266d6"};
 const ROPA = ["#e0584f", "#4c8be0", "#43ab6a", "#b56ad6", "#e8973a", "#3bb6bd"];
 const PIEL = ["#f1c9a5", "#c68e68", "#e0ac84", "#a8744f", "#f6d7bd", "#d49b73"];
 const PELO = ["#2b1c14", "#6b4226", "#141414", "#a8642a", "#4a2f22", "#d9b45c"];
-const mesa = location.hash.slice(1) || "unoMesa1";
+const MESAS = ["Casa UGP", "Phoenix", "Ex-Megacentro", "Plaza"], PREFIJO = "unoMesa", ABANDONO = 180000;
+const casa = location.hash.slice(1) || PREFIJO + "1";    // mesa fisica en la que se abrio el juego
+let mesa = casa;                                         // mesa que se esta viendo
+const locales = {};
+const traer = m => enLinea ? leer(WA.state.loadVariable(m)) : (locales[m] || vacio());
+const abandonada = e => e.jugadores.length > 0 && Date.now() - (e.t || 0) > ABANDONO;
+function guardarEn(m, e) {
+  e.t = Date.now(); locales[m] = e;
+  if (enLinea) WA.state.saveVariable(m, JSON.stringify(e)).catch(console.error);
+}
+function pintarMesas(vistaActual) {
+  const barra = document.getElementById("mesas"); barra.textContent = "";
+  MESAS.forEach((nombre, i) => {
+    const m = PREFIJO + (i + 1), e = m === mesa ? vistaActual : traer(m), b = document.createElement("button");
+    b.textContent = nombre + (m === casa ? " (tu mesa)" : "") + " · " + (e.jugadores.length ? e.jugadores.length + " jugando" : "libre");
+    b.className = m === mesa ? "activa" : ""; b.onclick = () => ver(m); barra.appendChild(b);
+  });
+}
+function identificar() {
+  // el mismo jugador conserva su asiento si cierra y vuelve a abrir el juego
+  if (WA.player.playerId !== undefined) yo.id = "j" + WA.player.playerId;
+  yo.nombre = WA.player.name || "Jugador"; enLinea = true;
+}
 const yo = {id: Math.random().toString(36).slice(2, 9), nombre: "Tú"};
 let estado = null, enLinea = false, pendiente = null, ultimaPila = "", ultimoMensaje = "", fiesta = false;
 
@@ -91,7 +117,7 @@ function barajar(a) {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
-const vacio = () => ({fase: "sala", jugadores: [], manos: {}, mazo: [], pila: [], color: "", turno: 0, sentido: 1, mensaje: ""});
+const vacio = () => ({t: 0, fase: "sala", jugadores: [], manos: {}, mazo: [], pila: [], color: "", turno: 0, sentido: 1, mensaje: ""});
 const copia = () => JSON.parse(JSON.stringify(estado));
 const actual = e => e.jugadores[e.turno];
 const sirve = (e, c) => c[0] === "n" || c[0] === e.color || c.slice(1) === e.pila[e.pila.length - 1].slice(1);
@@ -135,10 +161,23 @@ function turnoBot(e) {
 }
 
 // ---------------------------------------------------------------- pantalla
-function guardar(e) {
-  estado = e;
-  if (enLinea) WA.state.saveVariable(mesa, JSON.stringify(e)).catch(console.error);
-  pintar();
+function guardar(e) { estado = e; guardarEn(mesa, e); pintar(); }
+function ver(m) {
+  mesa = m; estado = traer(m); pendiente = null; ultimaPila = ""; ultimoMensaje = estado.mensaje; fiesta = estado.fase === "fin"; pintar();
+}
+function salir(e, id) {
+  const i = e.jugadores.findIndex(j => j.id === id);
+  if (i < 0) return e;
+  const quien = e.jugadores[i].nombre, turnoDe = e.fase === "sala" ? null : actual(e).id;
+  if (e.manos[id]) { e.mazo.unshift(...e.manos[id]); delete e.manos[id]; }
+  e.jugadores.splice(i, 1);
+  const n = e.jugadores.length;
+  if (!e.jugadores.some(j => !j.bot)) return vacio();
+  if (e.fase === "sala") return e;
+  if (n < 2) { const v = vacio(); v.jugadores = e.jugadores; return v; }
+  e.turno = turnoDe === id ? (e.sentido > 0 ? i % n : (i - 1 + n) % n) : e.jugadores.findIndex(j => j.id === turnoDe);
+  e.mensaje = quien + " se levantó";
+  return e;
 }
 const $ = id => document.getElementById(id);
 const el = (tag, props, padre) => { const n = Object.assign(document.createElement(tag), props); padre.appendChild(n); return n; };
@@ -206,7 +245,7 @@ function pintar() {
   if (e.fase === "sala") {
     $("info").textContent = e.jugadores.length ? "Esperando para empezar" : "La mesa está libre. ¡Siéntate!";
     dorso($("centro"));
-    if (!dentro && e.jugadores.length < 6) boton("Sentarme", () => { const n = copia(); n.jugadores.push({...yo}); guardar(n); });
+    if (!dentro && mesa === casa && e.jugadores.length < 6) boton("Sentarme", () => { const n = copia(); n.jugadores.push({...yo}); guardar(n); });
     if (dentro && e.jugadores.length > 1) boton("Repartir cartas", () => { const n = copia(); repartir(n); guardar(n); });
     if (dentro) [1, 3, 5].forEach(k => boton("Contra " + k + " PC", () => {
       const n = copia(); n.jugadores = [{...yo}];
@@ -249,14 +288,24 @@ function pintar() {
     }
     ultimoMensaje = e.mensaje;
   }
-  boton(e.fase === "fin" ? "Nueva partida" : "Reiniciar mesa", () => { pendiente = null; guardar(vacio()); });
+  if (dentro) {
+    boton(e.fase === "fin" ? "Nueva partida" : "Reiniciar mesa", () => {
+      pendiente = null; const v = vacio(); v.jugadores = estado.jugadores.filter(j => !j.bot); guardar(v); });
+    boton("Levantarme", () => { pendiente = null; guardar(salir(copia(), yo.id)); });
+  } else if (abandonada(e)) boton("Liberar mesa abandonada", () => guardar(vacio()));
+  if (!dentro && mesa !== casa) el("div", {textContent: "Estás de espectador en esta mesa", style: "font-size:13px;opacity:.8"}, $("acciones"));
+  pintarMesas(e);
 }
 
 // Las computadoras las mueve el primer jugador humano de la mesa.
 setInterval(() => {
-  if (!estado || estado.fase !== "juego" || !actual(estado).bot || estado.jugadores[0].id !== yo.id) return;
-  const n = copia(); turnoBot(n); guardar(n);
+  if (!estado) return;
+  const e = mesa === casa ? estado : traer(casa);
+  if (e.fase !== "juego" || !actual(e).bot || e.jugadores.find(j => !j.bot)?.id !== yo.id) return;
+  const n = JSON.parse(JSON.stringify(e)); turnoBot(n);
+  if (mesa === casa) guardar(n); else guardarEn(casa, n);
 }, 1100);
+setInterval(() => { if (estado && abandonada(estado)) pintar(); }, 15000);
 
 function sinConexion(motivo) {
   if (estado) return;
@@ -273,9 +322,15 @@ if (location.search.includes("prueba")) {
     const total = e.mazo.length + e.pila.length + Object.values(e.manos).reduce((s, m) => s + m.length, 0);
     if (e.fase === "fin" && total === 108) terminadas++;
   }
+  let salidas = 0;
+  for (let p = 0; p < 200; p++) {
+    let e = vacio(); e.jugadores = [1, 2, 3, 4].map(i => ({id: "b" + i, nombre: "B" + i})); repartir(e);
+    for (let t = 0; t < 3000 && e.fase === "juego"; t++) { if (t === 5 || t === 11) e = salir(e, actual(e).id); turnoBot(e); }
+    if (e.fase === "fin" && e.mazo.length + e.pila.length + Object.values(e.manos).reduce((s, m) => s + m.length, 0) === 108) salidas++;
+  }
   estado = vacio(); estado.jugadores = [{...yo}, ...["Ana", "Beto", "PC 1", "Carla", "Dani"].map((n, i) => ({id: "x" + i, nombre: n, bot: n.startsWith("PC")}))];
   repartir(estado); pintar();
-  document.title = "PRUEBA " + terminadas + "/200";
+  document.title = "PRUEBA " + terminadas + "/200 salidas " + salidas + "/200";
 } else {
   let origen = "https://play.workadventu.re";
   try { if (document.referrer) origen = new URL(document.referrer).origin; } catch {}
@@ -283,9 +338,11 @@ if (location.search.includes("prueba")) {
   s.src = origen + "/iframe_api.js";
   s.onerror = () => sinConexion("Sin conexión con WorkAdventure: puedes jugar contra la computadora");
   s.onload = () => WA.onInit().then(() => {
-    yo.nombre = WA.player.name || "Jugador"; enLinea = true;
-    estado = leer(WA.state.loadVariable(mesa));
-    WA.state.onVariableChange(mesa).subscribe(v => { estado = leer(v); pendiente = null; pintar(); });
+    identificar();
+    estado = traer(mesa);
+    MESAS.forEach((_, i) => WA.state.onVariableChange(PREFIJO + (i + 1)).subscribe(v => {
+      if (PREFIJO + (i + 1) === mesa) { estado = leer(v); pendiente = null; pintar(); } else pintarMesas(estado);
+    }));
     pintar();
   });
   document.head.appendChild(s);
