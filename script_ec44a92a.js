@@ -105,6 +105,7 @@ WA.onInit().then(() => {
         } finally { abriendo = false; }
     };
     WA.ui.actionBar.addButton({ id: "modo-impostor", label: "Impostor", callback: alternar });
+    WA.ui.actionBar.addButton({ id: "impostor-3d", label: "Impostor 3D", callback: () => WA.nav.openCoWebSite(new URL("impostor3d.html", WA.room.mapURL).href, true) });
     let fase = "";
     WA.state.onVariableChange("au_partida").subscribe((v) => {                 // invita a todos cuando abren una sala
         let nueva = "";
