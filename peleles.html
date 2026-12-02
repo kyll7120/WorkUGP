@@ -53,7 +53,7 @@ function estadoLosa(l, t) {                                    // 0 firme, 1 tem
 const losaEn = (x, z, t, m = 0) => losas.find(l => Math.abs(x - l.x) <= 1 + m && Math.abs(z - l.z) <= 1 + m && estadoLosa(l, t) < 2);
 const EVENTOS = [null, ["🌙 ¡GRAVEDAD LUNAR!", "luna"], null, ["🎈 ¡CABEZONES!", "cabezon"], null, ["🧼 ¡PISO ENJABONADO!", "jabon"], null, ["🐜 ¡PELELES MINI!", "mini"]];
 const evento = t => (t % 25 < 14 ? EVENTOS[Math.floor(t / 25) % EVENTOS.length] : null);
-const escoba = t => ({x: 0, z: 0, a: t * (.9 + .35 * Math.sin(t / 11)), largo: 7.4, activa: t % 40 > 12});
+const escoba = t => ({x: 0, z: 0, a: t * .5 + Math.sin(t / 9), largo: 7.4, activa: t % 40 > 12});
 function bolon(t) {                                            // una pelota gigante cruza de lado a lado
   const f = t % 34;
   if (f > 8) return null;
