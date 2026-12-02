@@ -35,22 +35,35 @@ const COLORES = [0xff5470, 0x3da5ff, 0x4ee07a, 0xffd23f, 0xb07cff, 0xff8c3d, 0x3
 const NOMBRES = ["Don Churro", "Doña Pupusa", "Chepe Loco", "La Licha", "Neto Panza", "Tía Meches", "El Chino", "Moncho"];
 const losas = [];                                              // cada losa mide 2x2 y su techo esta a la altura 0
 const poner = (x, z, zona, color) => { if (!losas.some(l => l.x === x && l.z === z)) losas.push({x, z, zona, color}); };
-for (let x = -10; x <= 10; x += 2) for (let z = -10; z <= 10; z += 2) if (x * x + z * z <= 108) poner(x, z, "centro", (x + z) % 4 ? 0xe9d3a6 : 0xd9bd85);
-for (let x = -26; x <= -20; x += 2) for (let z = -6; z <= 4; z += 2) poner(x, z, "phoenix", (x + z) % 4 ? 0xb4513c : 0x9c4232);
-for (let x = 20; x <= 26; x += 2) for (let z = -4; z <= 6; z += 2) poner(x, z, "mega", (x + z) % 4 ? 0xdff4f5 : 0xbfe0e4);
-for (let x = -18; x <= -12; x += 2) poner(x, 0, "puente", 0x9a6a3a);
-for (let x = 12; x <= 18; x += 2) poner(x, 0, "puente", 0x9a6a3a);
-for (let z = -20; z <= -12; z += 2) poner(0, z, "puente", 0x9a6a3a);
-for (let x = -2; x <= 2; x += 2) for (let z = -26; z <= -22; z += 2) poner(x, z, "bonus", 0xc9a0ff);
-const TRAMPOLIN = {x: -24, z: -4};
+const rect = (x0, x1, z0, z1, zona, c1, c2) => { for (let x = x0; x <= x1; x += 2) for (let z = z0; z <= z1; z += 2) poner(x, z, zona, (x + z) % 4 ? c1 : c2); };
+for (let x = -16; x <= 16; x += 2) for (let z = -16; z <= 16; z += 2) if (x * x + z * z <= 270) poner(x, z, "centro", (x + z) % 4 ? 0xe9d3a6 : 0xd9bd85);
+rect(-42, -28, -8, 8, "phoenix", 0xb4513c, 0x9c4232);
+rect(28, 42, -8, 8, "mega", 0xdff4f5, 0xbfe0e4);
+rect(-6, 6, -42, -28, "vip", 0xc9a0ff, 0xb488f0);
+rect(28, 40, -34, -22, "alien", 0x7a5ac8, 0x4fd6a8);
+for (let x = -10; x <= 10; x += 2) for (let z = 28; z <= 44; z += 2) if (x * x + (z - 36) * (z - 36) <= 90) poner(x, z, "redondel", (x + z) % 4 ? 0xe4e0d4 : 0xc9c4b4);
+rect(-26, -18, 0, 0, "puente", 0x9a6a3a, 0x8a5c30); rect(18, 26, 0, 0, "puente", 0x9a6a3a, 0x8a5c30);       // puentes al centro
+rect(0, 0, -26, -18, "puente", 0x9a6a3a, 0x8a5c30); rect(0, 0, 18, 28, "puente", 0x9a6a3a, 0x8a5c30);
+rect(34, 34, -20, -10, "puente", 0x9a6a3a, 0x8a5c30); rect(8, 26, -30, -30, "puente", 0x9a6a3a, 0x8a5c30);   // anillo del noreste
+for (const [x, z] of [[-32, 13], [-28, 18], [-23, 23], [-18, 28], [-13, 32]]) poner(x, z, "piedra", 0xffb347);      // piedras para saltar
+const TRAMPOLINES = [{x: -38, z: -4}, {x: 0, z: 36}, {x: 36, z: -28}];
 const CICLO = 100;                                             // segundos: el borde se cae y despues vuelve
-const orilla = l => l.zona === "centro" && l.x * l.x + l.z * l.z > 58;
+const orilla = l => l.zona === "centro" && l.x * l.x + l.z * l.z > 180 && Math.abs(l.x) > 1.5 && Math.abs(l.z) > 1.5;
 function estadoLosa(l, t) {                                    // 0 firme, 1 temblando, 2 caida
   if (!orilla(l)) return 0;
   const f = t % CICLO, cae = 55 + ((l.x * 7 + l.z * 13 + 400) % 17);
   return f < cae - 3 ? 0 : f < cae ? 1 : f < 92 ? 2 : 0;
 }
 const losaEn = (x, z, t, m = 0) => losas.find(l => Math.abs(x - l.x) <= 1 + m && Math.abs(z - l.z) <= 1 + m && estadoLosa(l, t) < 2);
+const ISLAS = [[0, 8], [-35, 0], [35, 0], [0, -35], [34, -28], [0, 36]].map(([x, z]) => ({x, z}));
+const porSitio = new Map(losas.map(l => [l.x + "," + l.z, l]));
+function haciaPor(p, o, t) {                                   // siguiente losa del camino hasta el rival (para que la PC use los puentes)
+  const a = losaEn(p.x, p.z, t, .1), b = losaEn(o.x, o.z, t, .1);
+  if (!a || !b || a === b || Math.hypot(o.x - p.x, o.z - p.z) < 4.5) return o;
+  const previo = new Map([[b, null]]), cola = [b];
+  for (let i = 0; i < cola.length && !previo.has(a); i++) for (const [dx, dz] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) { const n = porSitio.get((cola[i].x + dx) + "," + (cola[i].z + dz)); if (n && !previo.has(n) && estadoLosa(n, t) < 2) { previo.set(n, cola[i]); cola.push(n); } }
+  return previo.get(a) || o;
+}
 const EVENTOS = [null, ["🌙 ¡GRAVEDAD LUNAR!", "luna"], null, ["🎈 ¡CABEZONES!", "cabezon"], null, ["🧼 ¡PISO ENJABONADO!", "jabon"], null, ["🐜 ¡PELELES MINI!", "mini"]];
 const evento = t => (t % 25 < 14 ? EVENTOS[Math.floor(t / 25) % EVENTOS.length] : null);
 const escoba = t => ({x: 0, z: 0, a: t * .5 + Math.sin(t / 9), largo: 7.4, activa: t % 40 > 12});
@@ -58,15 +71,15 @@ function bolon(t) {                                            // una pelota gig
   const f = t % 34;
   if (f > 8) return null;
   const sentido = Math.floor(t / 34) % 2 ? -1 : 1;
-  return {x: sentido * (-34 + f * 8.5), y: 1.7, z: 0, r: 1.7, s: sentido};
+  return {x: sentido * (-52 + f * 13), y: 1.7, z: 0, r: 1.7, s: sentido};
 }
-const cascaras = t => { const k = Math.floor(t / 15); return [0, 1, 2].map(i => { const a = (k * 2.4 + i * 2.1) % (Math.PI * 2), r = 3 + ((k * 3 + i * 5) % 5); return {x: Math.cos(a) * r, z: Math.sin(a) * r, id: k * 3 + i}; }); };
+const cascaras = t => { const k = Math.floor(t / 15); return [0, 1, 2, 3, 4, 5, 6].map(i => { const a = (k * 2.4 + i * 2.1) % (Math.PI * 2), r = 4 + ((k * 3 + i * 5) % 10); return {x: Math.cos(a) * r, z: Math.sin(a) * r, id: k * 7 + i}; }); };
 
 const nuevo = (tk, nombre, color, bot) => ({tk, nombre, color, bot, x: 0, y: 4, z: 0, vx: 0, vy: 0, vz: 0, a: 0, mareo: 0, ko: 0, puntos: 0, muerto: 0, saltos: 2, golpeT: 9, golpeTipo: 0, enfria: 0,
   agarrado: null, tiene: null, agarreT: 0, forcejeo: 0, ultimo: null, ultimoT: 0, resbalo: {}, suelo: false, ia: {}, visto: 0, sombrero: Math.abs([...tk].reduce((s, c) => s * 31 + c.charCodeAt(0) | 0, 7)) % 6});
 function renacer(p) {
-  const a = Math.random() * 6.28, r = 2 + Math.random() * 4;
-  Object.assign(p, {x: Math.cos(a) * r, y: 9, z: Math.sin(a) * r, vx: 0, vy: 0, vz: 0, mareo: 0, ko: 0, muerto: 0, saltos: 2, agarrado: null, tiene: null, forcejeo: 0, ultimo: null});
+  const k = Math.random() < .45 ? 0 : 1 + Math.floor(Math.random() * 5), c = k ? ISLAS[k] : {x: 0, z: 0}, a = Math.random() * 6.28, r = k ? Math.random() * 4 : 3 + Math.random() * 9;
+  Object.assign(p, {x: c.x + Math.cos(a) * r, y: 9, z: c.z + Math.sin(a) * r, vx: 0, vy: 0, vz: 0, mareo: 0, ko: 0, muerto: 0, saltos: 2, agarrado: null, tiene: null, forcejeo: 0, ultimo: null});
 }
 function crearMundo(miTk, enviar, avisar) {
   const W = {gente: new Map(), t: 0, miTk, enviar, avisar};
@@ -149,17 +162,19 @@ function bot(W, p, dt) {
   if (p.agarrado) { if (Math.random() < dt * 3.5) accion(W, p, "saltar"); return {x: 0, z: 0}; }
   if (!p.suelo && p.y < -.5 && p.saltos > 0) accion(W, p, "saltar");
   let o = W.gente.get(ia.obj);
-  if (!o || o.muerto || o === p || (ia.cambia -= dt) < 0) { const l = [...W.gente.values()].filter(q => q !== p && !q.muerto).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)); o = l[Math.random() < .75 ? 0 : Math.floor(Math.random() * l.length)]; ia.obj = o?.tk; ia.cambia = 3 + Math.random() * 4; }
+  if (!o || o.muerto || o === p || (ia.cambia -= dt) < 0) { const l = [...W.gente.values()].filter(q => q !== p && !q.muerto).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)); o = l[Math.random() < .75 ? 0 : Math.floor(Math.random() * l.length)]; ia.obj = o?.tk; ia.cambia = 3 + Math.random() * 4; ia.paseo = Math.random() < .3 ? ISLAS[Math.floor(Math.random() * ISLAS.length)] : null; }
+  if (ia.paseo && Math.hypot(ia.paseo.x - p.x, ia.paseo.z - p.z) < 4) ia.paseo = null;
+  if (ia.paseo && !p.tiene && (!o || Math.hypot(o.x - p.x, o.z - p.z) > 3)) { o = ia.paseo; ia.cambia += dt * .5; }
   if (p.tiene) {                                               // lleva a su victima hacia la orilla y la lanza
     const r = Math.hypot(p.x, p.z) || 1, d = {x: p.x / r, z: p.z / r};
     if (!losaEn(p.x + d.x * 3, p.z + d.z * 3, W.t) || W.t - p.agarreT > 2.2) { p.a = Math.atan2(d.x, d.z); accion(W, p, "agarrar"); }
     return d;
   }
   let d = {x: -p.x, z: -p.z};
-  if (o) d = {x: o.x - p.x, z: o.z - p.z};
+  if (o) { const w = haciaPor(p, o, W.t); d = {x: w.x - p.x, z: w.z - p.z}; }
   const dist = Math.hypot(d.x, d.z) || 1; d = {x: d.x / dist, z: d.z / dist};
-  if (o && dist < 2.2 && Math.random() < dt * 3.2) { p.a = Math.atan2(d.x, d.z); accion(W, p, o.ko > 0 || Math.random() < .25 ? "agarrar" : Math.random() < .2 ? "cabeza" : "golpe"); }
-  if (p.suelo && !losaEn(p.x + d.x * 1.8, p.z + d.z * 1.8, W.t)) { if (Math.random() < .9) { const r = Math.hypot(p.x, p.z) || 1; d = {x: -p.x / r, z: -p.z / r}; } }
+  if (o && o.tk && dist < 2.2 && Math.random() < dt * 3.2) { p.a = Math.atan2(d.x, d.z); accion(W, p, o.ko > 0 || Math.random() < .25 ? "agarrar" : Math.random() < .2 ? "cabeza" : "golpe"); }
+  if (p.suelo && !losaEn(p.x + d.x * 1.5, p.z + d.z * 1.5, W.t)) { const l = losaEn(p.x, p.z, W.t, .3); if (l && Math.random() < .9) { const r = Math.hypot(l.x - p.x, l.z - p.z) || 1; d = {x: (l.x - p.x) / r, z: (l.z - p.z) / r}; } }
   if (p.suelo && Math.random() < dt * .35) accion(W, p, "saltar");
   const l = losaEn(p.x, p.z, W.t); if (l && estadoLosa(l, W.t) === 1) { const r = Math.hypot(p.x, p.z) || 1; d = {x: -p.x / r, z: -p.z / r}; }
   return d;
@@ -188,7 +203,7 @@ function mover(W, p, mandos, dt) {
     if (p.vy < -9) W.avisar({t: "son", s: "plaf", p});
     p.y = 0; p.vy = p.ko > 0 && p.vy < -8 ? -p.vy * .35 : 0; p.suelo = true; p.saltos = 2;
   }
-  if (p.suelo && Math.hypot(p.x - TRAMPOLIN.x, p.z - TRAMPOLIN.z) < 1.3) { p.vy = 19; p.suelo = false; p.saltos = 1; W.avisar({t: "pop", txt: "¡BOIIING!", x: p.x, y: 3, z: p.z, s: "boing"}); }
+  if (p.suelo && TRAMPOLINES.some(q => Math.hypot(p.x - q.x, p.z - q.z) < 1.3)) { p.vy = 19; p.suelo = false; p.saltos = 1; W.avisar({t: "pop", txt: "¡BOIIING!", x: p.x, y: 3, z: p.z, s: "boing"}); }
   const e = escoba(W.t);
   if (e.activa && p.y < 1 && p.y > -.5) {
     const r = Math.hypot(p.x, p.z), da = Math.atan2(Math.sin(Math.atan2(p.x, p.z) - e.a), Math.cos(Math.atan2(p.x, p.z) - e.a));
@@ -217,7 +232,7 @@ function paso(W, mandos, dt, t) {
 }
 function ajustarBots(W) {
   if (!W.anfitrion()) return;
-  const quiero = Math.max(0, 6 - W.humanos().length), hay = [...W.gente.values()].filter(p => p.bot);
+  const quiero = Math.max(0, 8 - W.humanos().length), hay = [...W.gente.values()].filter(p => p.bot);
   for (let i = hay.length; i < quiero; i++) { let k = 0; while (W.gente.has("~b" + k)) k++; const p = nuevo("~b" + k, NOMBRES[k % NOMBRES.length], COLORES[(k + 1) % COLORES.length], true); renacer(p); W.gente.set(p.tk, p); }
   for (const p of hay.slice(quiero)) W.gente.delete(p.tk);
 }
@@ -312,23 +327,23 @@ async function graficos() {
   const T = await import("./three.module.js");
   const lienzo = $("esc"), r = new T.WebGLRenderer({canvas: lienzo, antialias: true});
   r.setPixelRatio(Math.min(1.75, devicePixelRatio)); r.shadowMap.enabled = true; r.shadowMap.type = T.PCFSoftShadowMap;
-  const escena = new T.Scene(); escena.fog = new T.Fog(0xa9d8ff, 55, 150);
+  const escena = new T.Scene(); escena.fog = new T.Fog(0xa9d8ff, 80, prueba && location.search.includes("vista") ? 400 : 190);
   const fondo = document.createElement("canvas"); fondo.width = 4; fondo.height = 256; const gf = fondo.getContext("2d"), gr = gf.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, "#3b8ef0"); gr.addColorStop(.55, "#bfe6ff"); gr.addColorStop(.8, "#7a6fb8"); gr.addColorStop(1, "#181030"); gf.fillStyle = gr; gf.fillRect(0, 0, 4, 256); escena.background = new T.CanvasTexture(fondo); escena.background.colorSpace = T.SRGBColorSpace;
   const cam = new T.PerspectiveCamera(52, 1, .1, 300);
   escena.add(new T.HemisphereLight(0xffffff, 0x6a5aa0, 1.9));
-  const sol = new T.DirectionalLight(0xfff1cf, 2.2); sol.position.set(18, 34, 16); sol.castShadow = true; sol.shadow.mapSize.set(2048, 2048); Object.assign(sol.shadow.camera, {left: -35, right: 35, top: 35, bottom: -35, far: 110}); escena.add(sol);
+  const sol = new T.DirectionalLight(0xfff1cf, 2.2); sol.position.set(18, 34, 16); sol.castShadow = true; sol.shadow.mapSize.set(2048, 2048); Object.assign(sol.shadow.camera, {left: -35, right: 35, top: 35, bottom: -35, far: 110}); escena.add(sol, sol.target);
   const mats = new Map(), mat = (c, extra) => { if (extra) return new T.MeshStandardMaterial({color: c, roughness: .55, ...extra}); if (!mats.has(c)) mats.set(c, new T.MeshStandardMaterial({color: c, roughness: .55})); return mats.get(c); };
   const malla = (g, m, x = 0, y = 0, z = 0, p = escena) => { const n = new T.Mesh(g, m); n.position.set(x, y, z); n.castShadow = n.receiveShadow = true; p.add(n); return n; };
   const caja = (a, b, c) => new T.BoxGeometry(a, b, c), bola = (a, n = 18) => new T.SphereGeometry(a, n, n), capsula = (a, b) => new T.CapsuleGeometry(a, b, 6, 14);
   const bloques = losas.map(l => { const g = new T.Group(); g.position.set(l.x, 0, l.z); escena.add(g); const propio = mat(l.color, {}); malla(caja(1.96, .5, 1.96), propio, 0, -.25, 0, g); malla(caja(1.8, 1.4, 1.8), mat(0x6b4a8f), 0, -1.2, 0, g); return {l, g, propio, caida: 0}; });
   const letrero = (txt, color, ancho) => { const c = document.createElement("canvas"); c.width = 512; c.height = 128; const g = c.getContext("2d"); g.font = "900 66px system-ui"; g.textAlign = "center"; g.lineJoin = "round"; g.lineWidth = 16; g.strokeStyle = "#241238"; g.strokeText(txt, 256, 88, 490); g.fillStyle = color; g.fillText(txt, 256, 88, 490); const s = new T.Sprite(new T.SpriteMaterial({map: new T.CanvasTexture(c), transparent: true, depthWrite: false})); s.scale.set(ancho, ancho / 4, 1); return s; };
-  for (const [n, x, y, z] of [["CASA UGP", 0, 7, -11], ["PHOENIX", -23, 6, -7], ["EX-MEGACENTRO", 23, 6, -6], ["VIP", 0, 5, -27]]) { const s = letrero(n, "#ffd23f", 9); s.position.set(x, y, z); escena.add(s); }
-  const tr = new T.Group(); tr.position.set(TRAMPOLIN.x, 0, TRAMPOLIN.z); escena.add(tr); malla(new T.CylinderGeometry(1.3, 1.4, .35, 24), mat(0x333355), 0, .15, 0, tr); const lona = malla(new T.CylinderGeometry(1.05, 1.05, .12, 24), mat(0xff3d8a), 0, .38, 0, tr);
+  for (const [n, x, y, z] of [["CASA UGP", 0, 8, -15], ["PHOENIX", -35, 7, -9], ["EX-MEGACENTRO", 35, 7, -9], ["VIP", 0, 6, -43], ["ZONA ALIEN", 34, 6, -35], ["REDONDEL", 0, 6, 45]]) { const s = letrero(n, "#ffd23f", 9); s.position.set(x, y, z); escena.add(s); }
+  const lonas = TRAMPOLINES.map(q => { const tr = new T.Group(); tr.position.set(q.x, 0, q.z); escena.add(tr); malla(new T.CylinderGeometry(1.3, 1.4, .35, 24), mat(0x333355), 0, .15, 0, tr); return malla(new T.CylinderGeometry(1.05, 1.05, .12, 24), mat(0xff3d8a), 0, .38, 0, tr); });
   const barra = new T.Group(); escena.add(barra); malla(new T.CylinderGeometry(.5, .6, 1.4, 16), mat(0x4a3a70), 0, .7, 0, barra); const palo = new T.Group(); palo.position.y = .75; barra.add(palo); for (let i = -7; i < 7; i++) { const m = malla(new T.CylinderGeometry(.28, .28, 1.05, 12), mat(i % 2 ? 0xff5470 : 0xffffff), 0, 0, i + .5, palo); m.rotation.x = Math.PI / 2; } for (const z of [-7.2, 7.2]) malla(bola(.55), mat(0xffd23f), 0, 0, z, palo);
   const pelota = new T.Group(); escena.add(pelota); malla(bola(1.7, 28), mat(0xff8c3d), 0, 0, 0, pelota); for (let i = 0; i < 3; i++) { const a = malla(new T.TorusGeometry(1.71, .09, 8, 40), mat(0xffffff), 0, 0, 0, pelota); a.rotation.set(i === 1 ? Math.PI / 2 : 0, i === 2 ? Math.PI / 2 : 0, 0); } for (const x of [-.55, .55]) { malla(bola(.34), mat(0xffffff), x, .5, 1.55, pelota); malla(bola(.15), mat(0x111111), x, .5, 1.86, pelota); }
-  const platanos = [0, 1, 2].map(() => { const g = new T.Group(); escena.add(g); for (let i = 0; i < 4; i++) { const m = malla(capsula(.11, .42), mat(0xffe135), Math.cos(i * 1.57) * .28, .12, Math.sin(i * 1.57) * .28, g); m.rotation.set(Math.PI / 2, 0, -i * 1.57 + Math.PI / 2); } malla(capsula(.12, .2), mat(0xfff3a0), 0, .28, 0, g); return g; });
-  const nubes = []; for (let i = 0; i < 26; i++) { const g = new T.Group(); g.position.set(Math.random() * 130 - 65, -18 - Math.random() * 26, Math.random() * 110 - 70); escena.add(g); for (let k = 0; k < 4; k++) { const n = malla(bola(1.6 + Math.random() * 2, 10), mat(0xffffff), k * 2.2 - 3, Math.random(), Math.random() * 2, g); n.castShadow = n.receiveShadow = false; } nubes.push(g); }
-  const globos = []; for (let i = 0; i < 9; i++) { const g = new T.Group(); g.position.set(Math.cos(i * .7) * (30 + i % 3 * 6), 4 + i % 4 * 2, -12 + Math.sin(i * .7) * 24); escena.add(g); const b = malla(bola(1.2, 14), mat(COLORES[i]), 0, 0, 0, g); b.scale.y = 1.25; malla(caja(.04, 2.4, .04), mat(0xffffff), 0, -2.6, 0, g); globos.push(g); }
+  const platanos = [0, 1, 2, 3, 4, 5, 6].map(() => { const g = new T.Group(); escena.add(g); for (let i = 0; i < 4; i++) { const m = malla(capsula(.11, .42), mat(0xffe135), Math.cos(i * 1.57) * .28, .12, Math.sin(i * 1.57) * .28, g); m.rotation.set(Math.PI / 2, 0, -i * 1.57 + Math.PI / 2); } malla(capsula(.12, .2), mat(0xfff3a0), 0, .28, 0, g); return g; });
+  const nubes = []; for (let i = 0; i < 40; i++) { const g = new T.Group(); g.position.set(Math.random() * 190 - 95, -18 - Math.random() * 26, Math.random() * 170 - 90); escena.add(g); for (let k = 0; k < 4; k++) { const n = malla(bola(1.6 + Math.random() * 2, 10), mat(0xffffff), k * 2.2 - 3, Math.random(), Math.random() * 2, g); n.castShadow = n.receiveShadow = false; } nubes.push(g); }
+  const globos = []; for (let i = 0; i < 9; i++) { const g = new T.Group(); g.position.set(Math.cos(i * .7) * (54 + i % 3 * 6), 4 + i % 4 * 2, Math.sin(i * .7) * 56); escena.add(g); const b = malla(bola(1.2, 14), mat(COLORES[i]), 0, 0, 0, g); b.scale.y = 1.25; malla(caja(.04, 2.4, .04), mat(0xffffff), 0, -2.6, 0, g); globos.push(g); }
 
   function muneco(p) {
     const g = new T.Group(); escena.add(g);
@@ -366,8 +381,8 @@ async function graficos() {
       const es = escoba(t); palo.rotation.y = es.a; palo.position.y = es.activa ? .75 : -1.2; barra.children[0].position.y = es.activa ? .7 : -.55;
       const bo = bolon(t); pelota.visible = !!bo; if (bo) { pelota.position.set(bo.x, bo.y, bo.z); pelota.rotation.set(0, bo.s * .5, -bo.x / 1.7); }
       cascaras(t).forEach((c, i) => { platanos[i].position.set(c.x, 0, c.z); platanos[i].visible = !!losaEn(c.x, c.z, t); platanos[i].rotation.y = c.id; });
-      lona.position.y = .38 + Math.sin(reloj * 6) * .04;
-      nubes.forEach((n, i) => { n.position.x += dt * (1 + i % 3 * .5); if (n.position.x > 70) n.position.x = -70; });
+      lonas.forEach(m => m.position.y = .38 + Math.sin(reloj * 6) * .04);
+      nubes.forEach((n, i) => { n.position.x += dt * (1 + i % 3 * .5); if (n.position.x > 100) n.position.x = -100; });
       globos.forEach((g, i) => { g.position.y = 4 + i % 4 * 2 + Math.sin(reloj + i) * 1.2; });
       for (const [tk, c] of cuerpos) if (!W.gente.has(tk)) { escena.remove(c.g); cuerpos.delete(tk); }
       for (const p of W.gente.values()) {
@@ -413,11 +428,12 @@ async function graficos() {
       pops = pops.filter(q => { q.t += dt; if (q.s) { const k = Math.min(1, q.t / .15); q.s.scale.set((.5 + k * 5) * (1 + Math.sin(q.t * 30) * .05), (.5 + k * 5) / 4, 1); q.s.position.y += dt * 1.4; q.s.material.opacity = Math.min(1, (1.1 - q.t) * 3); if (q.t > 1.1) { escena.remove(q.s); return false; } } else { q.v[1] -= 20 * dt; q.m.position.x += q.v[0] * dt; q.m.position.y += q.v[1] * dt; q.m.position.z += q.v[2] * dt; q.m.rotation.x += dt * 12; q.m.scale.setScalar(Math.max(.01, 1 - q.t * 1.3)); if (q.t > .75) { escena.remove(q.m); return false; } } return true; });
       const yo = W.gente.get(miTk);
       const foco = yo ? {x: yo.x, y: Math.max(-6, yo.y), z: yo.z} : {x: Math.sin(reloj * .12) * 5, y: 0, z: -3};
-      const dist = yo ? 1 : 1.9, k = Math.min(1, dt * 4.5);
+      const dist = yo ? 1.15 : prueba && location.search.includes("vista") ? 5 : 3, k = Math.min(1, dt * 4.5);
       temblor = Math.max(0, temblor - dt);
       cam.position.x += (foco.x * .92 - cam.position.x) * k; cam.position.y += (foco.y * .5 + 13 * dist - cam.position.y) * k; cam.position.z += (foco.z + 15.5 * dist - cam.position.z) * k;
       cam.position.x += (Math.random() - .5) * temblor; cam.position.y += (Math.random() - .5) * temblor;
       cam.lookAt(cam.position.x, foco.y * .7 + 1, cam.position.z - 15.5 * dist);
+      sol.position.set(foco.x + 18, 34, foco.z + 16); sol.target.position.set(foco.x, 0, foco.z);
       r.render(escena, cam);
     }
   };
@@ -430,10 +446,12 @@ if (prueba) {
   const cuenta = {};
   const S = crearMundo("zz", () => {}, a => cuenta[a.s || a.t] = (cuenta[a.s || a.t] || 0) + 1);
   for (let i = 0; i < 8; i++) { const p = nuevo("~b" + i, NOMBRES[i], COLORES[i], true); renacer(p); S.gente.set(p.tk, p); }
-  let malo = 0;
-  for (let i = 0; i < 60 * 240; i++) { paso(S, {x: 0, z: 0}, 1 / 60, i / 60); if (i % 600 === 0) for (const p of S.gente.values()) if (![p.x, p.y, p.z].every(Number.isFinite)) malo++; }
+  let malo = 0; const visitadas = new Set();
+  for (let i = 0; i < 60 * 240; i++) { paso(S, {x: 0, z: 0}, 1 / 60, i / 60); if (i % 30 === 0) for (const p of S.gente.values()) { const l = p.suelo && losaEn(p.x, p.z, S.t); if (l) visitadas.add(l.zona); } if (i % 600 === 0) for (const p of S.gente.values()) if (![p.x, p.y, p.z].every(Number.isFinite)) malo++; }
   const puntos = [...S.gente.values()].reduce((s, p) => s + p.puntos, 0);
   ok("peleas (caidas " + cuenta.caida + ", puntos " + puntos + ", golpes " + cuenta.pum + ", lanzamientos " + cuenta.lanzar + ")", cuenta.caida > 5 && puntos > 3 && cuenta.pum > 20 && cuenta.lanzar > 3 && !malo);
+  ok("recorren " + [...visitadas].join(","), ["centro", "phoenix", "mega", "vip", "redondel", "alien"].every(z => visitadas.has(z)));
+  ok("caminos a todas las islas", ISLAS.slice(1).every(d => { let q = losaEn(0, 8, 1); for (let i = 0; i < 80 && q; i++) { const n = haciaPor(q, d, 1); if (n === d) return Math.hypot(d.x - q.x, d.z - q.z) < 5; q = n; } return false; }));
   // dos jugadores en dos computadoras, unidos solo por mensajes
   const colaA = [], colaB = [];
   const A = crearMundo("aa", m => colaB.push({o: "aa", m}), () => {}), B = crearMundo("bb", m => colaA.push({o: "bb", m}), () => {});
@@ -461,6 +479,7 @@ if (prueba) {
     for (let i = 0; i < 6; i++) { paso(W, {x: 0, z: 0}, 1 / 40, 16.3 + i / 40); vista?.dibujar(1 / 40); }
     for (let i = 0; i < 40; i++) vista?.dibujar(.001);
   }
+  if (location.search.includes("vista")) { W.gente.delete(miTk); $("menu").hidden = true; for (let i = 0; i < 60; i++) vista?.dibujar(.05); }
   paneles(); vista?.dibujar(.01); if (vista && !document.title.includes("3D")) document.title += " | 3D ok";
 } else {
   requestAnimationFrame(ciclo);
