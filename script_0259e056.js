@@ -91,27 +91,7 @@ WA.onInit().then(() => {
     WA.room.area.onLeave("senor").subscribe(() => { clearInterval(reloj); callar(); saludo.stop(); });
 }).catch((e) => console.error(e));
 
-// ---------------------------------------------------------------- modo impostor (boton general en la barra)
+// ---------------------------------------------------------------- impostor 3D (boton general en la barra)
 WA.onInit().then(() => {
-    let panel = null, aviso = null, abriendo = false;
-    const alternar = async () => {
-        if (aviso) { aviso.remove(); aviso = null; }
-        if (abriendo) return;
-        if (panel) { panel.close(); panel = null; return; }
-        abriendo = true;
-        try {
-            panel = await WA.ui.website.open({ url: new URL("impostor.html", WA.room.mapURL).href, allowApi: true,
-                position: { vertical: "middle", horizontal: "right" }, size: { width: "320px", height: "78vh" } });
-        } finally { abriendo = false; }
-    };
-    WA.ui.actionBar.addButton({ id: "modo-impostor", label: "Impostor", callback: alternar });
     WA.ui.actionBar.addButton({ id: "impostor-3d", label: "Impostor 3D", callback: () => WA.nav.openCoWebSite(new URL("impostor3d.html", WA.room.mapURL).href, true) });
-    let fase = "";
-    WA.state.onVariableChange("au_partida").subscribe((v) => {                 // invita a todos cuando abren una sala
-        let nueva = "";
-        try { nueva = JSON.parse(v).fase; } catch (e) { /* sin partida */ }
-        if (nueva === "sala" && fase !== "sala" && !panel) aviso = WA.ui.displayActionMessage({ message: "Abrieron una partida de Impostor. Presiona ESPACIO para entrar", callback: alternar });
-        else if (nueva !== "sala" && aviso) { aviso.remove(); aviso = null; }
-        fase = nueva;
-    });
 }).catch((e) => console.error(e));

@@ -18,19 +18,24 @@
   #pad{position:absolute;bottom:8px;left:8px;display:grid;grid-template-columns:repeat(3,44px);gap:3px}
   #pad button{height:40px;margin:0;background:#ffffff2e;color:#fff;touch-action:none}
   #aviso{position:absolute;top:34%;width:100%;text-align:center;font:900 26px system-ui;text-shadow:0 3px 10px #000;pointer-events:none}
+  #acc button{padding:6px 9px;font-size:12px}
   #velo{position:absolute;inset:0;background:#070914ee;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:10px;overflow:auto}
   #velo h2{margin:6px;letter-spacing:3px;color:#ff5a67}
   .fila{display:flex;gap:8px;align-items:center;justify-content:space-between;width:min(340px,92vw);margin:2px;background:#ffffff12;border-radius:10px;padding:3px 8px}
   .barra{height:9px;background:#0008;border-radius:6px;overflow:hidden;margin:4px 0}.barra i{display:block;height:100%;background:#3ddc6a}
+  #mira{position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px;border:2px solid #fffc;border-radius:50%;pointer-events:none;box-shadow:0 0 4px #000}
+  #mira.si{border-color:#ff3040;transform:scale(1.9)}
+  #rojo{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(circle,#d0101840 20%,#8a0008ee)}
 </style>
 </head>
 <body>
 <canvas id="esc"></canvas>
 <div class="p" id="izq" hidden></div>
 <canvas id="mapa" width="220" height="160" hidden></canvas>
+<div id="rojo"></div><div id="mira" hidden></div>
 <div id="aviso"></div>
 <div id="acc"></div>
-<div id="pad" hidden><span></span><button data-k="w">▲</button><span></span><button data-k="a">◀</button><button data-k="s">▼</button><button data-k="d">▶</button></div>
+<div id="pad" hidden><span></span><button data-k="w">▲</button><span></span><button data-k="izq">↺</button><button data-k="s">▼</button><button data-k="der">↻</button></div>
 <div id="velo"></div>
 <script type="module">
 // ================================================================ MAPA (celdas)
@@ -79,6 +84,7 @@ function nueva(humanos, n = 1) {
     const ang = i / ents.length * Math.PI * 2;
     Object.assign(e, {id: i, color: COLORES[i % 8], x: MESA.x + Math.cos(ang) * 4.5, z: MESA.z + Math.sin(ang) * 4.5, a: 0, vivo: true, rol: imps.has(i) ? "i" : "t",
       tareas: mezcla(TAREAS.map((_, k) => k)).slice(0, 4), hechas: [], cd: 15, emerg: false, golpe: null, ia: {}});
+    e.a = Math.atan2(MESA.x - e.x, MESA.z - e.z);
   });
   return {fase: "juego", n, t: 0, ents, cuerpos: [], sab: null, sabCd: 20, puertas: 0, reunion: null, msg: "", ganador: null, ev: [], serie: 0};
 }
@@ -261,7 +267,8 @@ const cercanos = () => {
   const e = S.ents[miId];
   const tarea = e.tareas.find(k => !e.hechas.includes(k) && dist(e, TAREAS[k]) < 3.2);
   const repara = e.vivo && S.sab && dist(e, REPARA[S.sab.tipo]) < 3.2 ? S.sab.tipo : null;
-  const presa = e.vivo && e.rol === "i" ? S.ents.filter(v => v.vivo && v.rol === "t" && dist(e, v) < ARMAS[arma].alcance && seVen(S, e, v)).sort((a, b) => dist(e, a) - dist(e, b))[0] : null;
+  const deFrente = v => ((v.x - e.x) * Math.sin(e.a) + (v.z - e.z) * Math.cos(e.a)) / (dist(e, v) || 1) > .8;
+  const presa = e.vivo && e.rol === "i" ? S.ents.filter(v => v.vivo && v.rol === "t" && dist(e, v) < ARMAS[arma].alcance && deFrente(v) && seVen(S, e, v)).sort((a, b) => dist(e, a) - dist(e, b))[0] : null;
   return {e, tarea, repara, presa, cuerpo: e.vivo && S.cuerpos.some(c => dist(e, c) < 3.8), emerg: e.vivo && !e.emerg && !S.sab && dist(e, MESA) < 5.5};
 };
 function accion(a) {
@@ -284,10 +291,31 @@ function accion(a) {
 }
 const aviso = t => { $("aviso").textContent = t; avisoHasta = Date.now() + 2600; };
 document.addEventListener("pointerdown", e => { despertar(); const a = e.target.closest?.("[data-a]")?.dataset.a; if (a) { e.preventDefault(); accion(a); } });
-const TECLA = {arrowup: "w", arrowdown: "s", arrowleft: "a", arrowright: "d", w: "w", s: "s", a: "a", d: "d"};
-addEventListener("keydown", e => { despertar(); const k = e.key.toLowerCase(); if (TECLA[k]) { teclas[TECLA[k]] = true; e.preventDefault(); } else if (!e.repeat) { if (k === "e") accion("usar"); if (k === " " || k === "q") { e.preventDefault(); accion("atacar"); } if (k === "r") accion("reportar"); if (k >= "1" && k <= "3") accion("arma:" + Object.keys(ARMAS)[+k - 1]); } });
+const TECLA = {arrowup: "w", arrowdown: "s", arrowleft: "izq", arrowright: "der", w: "w", s: "s", a: "a", d: "d"};
+addEventListener("keydown", e => { despertar(); const k = e.key.toLowerCase(); if (TECLA[k]) { teclas[TECLA[k]] = true; e.preventDefault(); } else if (!e.repeat) { if (k === "e") accion("usar"); if (k === " " || k === "q") { e.preventDefault(); accion("atacar"); } if (k === "r") accion("reportar"); if (k >= "1" && k <= "3") accion("arma:" + Object.keys(ARMAS)[+k - 1]); if (k >= "4" && k <= "6") accion("sab:" + ["luz", "calor", "puertas"][+k - 4]); } });
 addEventListener("keyup", e => { const k = TECLA[e.key.toLowerCase()]; if (k) teclas[k] = false; });
 for (const b of $("pad").querySelectorAll("button")) { b.onpointerdown = () => teclas[b.dataset.k] = true; b.onpointerup = b.onpointerleave = b.onpointercancel = () => teclas[b.dataset.k] = false; }
+
+// ---------------------------------------------------------------- mirar con el raton o el dedo
+let incl = 0, arrastre = null;
+const girar = (dx, dy) => { if (miId < 0 || mini || S?.fase !== "juego") return; mio.a -= dx * .0045; incl = Math.max(-.7, Math.min(.5, incl - dy * .0035)); };
+$("esc").addEventListener("pointerdown", ev => {
+  if (miId < 0 || S?.fase !== "juego") return;
+  if (document.pointerLockElement) { const e = S.ents[miId]; accion(e.rol === "i" && cercanos().presa ? "atacar" : "usar"); return; }
+  arrastre = {id: ev.pointerId, x: ev.clientX, y: ev.clientY, recorrido: 0, raton: ev.pointerType === "mouse"};
+  try { $("esc").setPointerCapture(ev.pointerId); } catch {}
+});
+addEventListener("pointermove", ev => {
+  if (document.pointerLockElement) { girar(ev.movementX, ev.movementY); return; }
+  if (!arrastre || ev.pointerId !== arrastre.id) return;
+  const dx = ev.clientX - arrastre.x, dy = ev.clientY - arrastre.y; arrastre.x = ev.clientX; arrastre.y = ev.clientY; arrastre.recorrido += Math.abs(dx) + Math.abs(dy);
+  girar(dx * 1.4, dy * 1.4);
+});
+const soltar = ev => {                                          // un clic sin arrastrar atrapa el raton, si el navegador lo permite
+  if (arrastre?.raton && arrastre.recorrido < 6 && ev.type === "pointerup") { try { $("esc").requestPointerLock()?.catch?.(() => {}); } catch {} }
+  arrastre = null;
+};
+addEventListener("pointerup", soltar); addEventListener("pointercancel", soltar);
 
 // ---------------------------------------------------------------- sonido
 let audio = null;
@@ -306,7 +334,7 @@ function pintar() {
     const sala = registros();
     v = `<h2>IMPOSTOR 3D</h2><p>8 en la estación, 2 impostores. Completa tareas, repara sabotajes y descubre quién es.</p>${b("solo", "▶ Jugar solo con la PC", "o")}`;
     if (enLinea) v += `<p>Multijugador (${sala.length}/8): ${sala.map(r => esc(r.nombre)).join(", ") || "nadie"}</p>${b("unirse", "👥 Unirme al multijugador", "s")}${S ? b("ver", "👀 Ver la partida") : ""}`;
-    v += `<p style="opacity:.7">WASD o flechas: moverte · E: usar/reparar · Q o espacio: atacar · 1-3: arma · R: reportar</p>`;
+    v += `<p style="opacity:.7">Primera persona. W S: avanzar · A D: de lado · ← → o arrastrar: mirar · E: usar/reparar · Q o espacio: atacar · 1-3: arma · 4-6: sabotajes · R: reportar · Esc: soltar el ratón</p>`;
   } else if (modo === "red" && (!S || miId < 0)) {
     const sala = registros();
     v = `<h2>SALA</h2>${sala.map(r => `<div class="fila">${esc(r.nombre)}</div>`).join("")}${anfitrion() ? b("empezar", "Empezar (la PC completa hasta 8)", "r") : "<p>Esperando al anfitrión...</p>"}${b("salir", "Salir")}`;
@@ -320,7 +348,7 @@ function pintar() {
     if (S.sab) i += `<br><b style="color:#ffb020">⚠ ${S.sab.tipo === "luz" ? "Apagón: ve a Electricidad" : "Servidores: " + Math.ceil(S.sab.fin - S.t) + " s"}</b>`;
     if (S.fase === "juego" && e && !mini) {
       const n = cercanos();
-      if (e.rol === "i" && e.vivo) a += Object.entries(ARMAS).map(([k, w]) => b("arma:" + k, w.i + " " + k, arma === k ? "o" : "")).join("") + "<br>" + [["luz", "💡 Apagón"], ["calor", "🔥 Sobrecalentar"], ["puertas", "🚪 Cerrar puertas"]].map(([k, t]) => b("sab:" + k, t + (S.sabCd > 0 ? " " + Math.ceil(S.sabCd) : ""), "", S.sabCd > 0 || !!S.sab)).join("") + "<br>" + b("atacar", ARMAS[arma].i + (e.cd > 0 ? " " + Math.ceil(e.cd) + " s" : " ATACAR"), "r", !n.presa || e.cd > 0);
+      if (e.rol === "i" && e.vivo) a += Object.entries(ARMAS).map(([k, w]) => b("arma:" + k, w.i + " " + k, arma === k ? "o" : "")).join("") + "<br>" + [["luz", "💡 Apagón"], ["calor", "🔥 Sobrecalentar"], ["puertas", "🚪 Cerrar puertas"]].map(([k, t]) => b("sab:" + k, t + (S.sabCd > 0 ? " " + Math.ceil(S.sabCd) : ""), "", S.sabCd > 0 || !!S.sab)).join("") + "<br>" + b("atacar", ARMAS[arma].i + (e.cd > 0 ? " " + Math.ceil(e.cd) + " s" : " ATACAR" + (n.presa ? " a " + esc(n.presa.nombre) : "")), "r", !n.presa || e.cd > 0);
       a += b("usar", n.repara ? "🔧 REPARAR (E)" : n.tarea !== undefined ? "🛠 USAR (E)" : n.emerg ? "🚨 EMERGENCIA (E)" : "USAR (E)", "s", !n.repara && n.tarea === undefined && !n.emerg);
       if (e.vivo) a += b("reportar", "📢 REPORTAR (R)", "o", !n.cuerpo);
     }
@@ -334,7 +362,9 @@ function pintar() {
   $("izq").hidden = !i; if (i !== htmlI) $("izq").innerHTML = htmlI = i;
   if (a !== htmlA) $("acc").innerHTML = htmlA = a;
   if (!mini) { if (v !== htmlV) $("velo").innerHTML = htmlV = v; $("velo").style.display = v ? "flex" : "none"; }
-  $("pad").hidden = !(S && S.fase === "juego" && miId >= 0); $("mapa").hidden = !S || !modo && !viendo;
+  $("pad").hidden = !(S && S.fase === "juego" && miId >= 0);
+  $("mira").hidden = $("pad").hidden || mini; $("mira").className = !$("mira").hidden && cercanos().presa && S.ents[miId].cd <= 0 ? "si" : "";
+  if ((v || mini) && document.pointerLockElement) document.exitPointerLock(); $("mapa").hidden = !S || !modo && !viendo;
 }
 function minimapa() {
   const g = $("mapa").getContext("2d"), k = 5;
@@ -343,7 +373,7 @@ function minimapa() {
   g.fillStyle = "#cfd6ff"; g.font = "8px system-ui"; g.textAlign = "center"; for (const [n, x0, y0, x1, y1] of SALAS) g.fillText(n, (x0 + x1 + 1) / 2 * k, (y0 + y1) / 2 * k);
   const punto = (p, c, r = 3) => { g.fillStyle = c; g.beginPath(); g.arc(p.x / C * k, p.z / C * k, r, 0, 7); g.fill(); };
   const e = S?.ents[miId];
-  if (e) { for (const t of e.tareas) if (!e.hechas.includes(t)) punto(TAREAS[t], "#ffd35a"); punto(e, "#fff", 4); }
+  if (e) { for (const t of e.tareas) if (!e.hechas.includes(t)) punto(TAREAS[t], "#ffd35a"); punto(e, "#fff", 4); g.strokeStyle = "#fff"; g.lineWidth = 2; g.beginPath(); g.moveTo(e.x / C * k, e.z / C * k); g.lineTo(e.x / C * k + Math.sin(e.a) * 11, e.z / C * k + Math.cos(e.a) * 11); g.stroke(); }
   if (S?.sab) punto(REPARA[S.sab.tipo], Date.now() % 600 < 300 ? "#ff3030" : "#ffb020", 6);
 }
 
@@ -363,12 +393,14 @@ function sincronizar() {
 }
 function moverme(dt) {
   if (miId < 0 || S.fase !== "juego" || mini) return false;
-  const e = S.ents[miId], dx = (teclas.d ? 1 : 0) - (teclas.a ? 1 : 0), dz = (teclas.s ? 1 : 0) - (teclas.w ? 1 : 0);
+  const e = S.ents[miId], lado = (teclas.d ? 1 : 0) - (teclas.a ? 1 : 0), frente = (teclas.w ? 1 : 0) - (teclas.s ? 1 : 0);
+  mio.a += ((teclas.izq ? 1 : 0) - (teclas.der ? 1 : 0)) * 2.6 * dt;
+  const dx = Math.sin(mio.a) * frente - Math.cos(mio.a) * lado, dz = Math.cos(mio.a) * frente + Math.sin(mio.a) * lado;
   if (dx || dz) {
     const n = Math.hypot(dx, dz), v = (e.vivo ? 6 : 8) * dt, nx = mio.x + dx / n * v, nz = mio.z + dz / n * v;
+    const mesa = (x, z) => Math.hypot(x - MESA.x, z - MESA.z) < 3.1 && Math.hypot(x - MESA.x, z - MESA.z) < Math.hypot(mio.x - MESA.x, mio.z - MESA.z);
     if (!e.vivo) { mio.x = Math.max(2, Math.min(86, nx)); mio.z = Math.max(2, Math.min(62, nz)); }       // los fantasmas atraviesan
-    else { if (cabe(S, nx, mio.z)) mio.x = nx; if (cabe(S, mio.x, nz)) mio.z = nz; }
-    mio.a = Math.atan2(dx, dz);
+    else { if (cabe(S, nx, mio.z) && !mesa(nx, mio.z)) mio.x = nx; if (cabe(S, mio.x, nz) && !mesa(mio.x, nz)) mio.z = nz; }
   }
   if (e.golpe && S.t - e.golpe.t < .3) { mio.x = e.x; mio.z = e.z; mio.a = e.a; }
   e.x = mio.x; e.z = mio.z; e.a = mio.a;
@@ -406,11 +438,13 @@ async function crear3d() {
   const M = new THREE.Matrix4();
   for (const [c, l] of Object.entries(losas)) { const n = new THREE.InstancedMesh(caja(C, .2, C), mat(+c, {roughness: .8}), l.length); l.forEach(([x, y], i) => { M.setPosition((x + .5) * C, -.1, (y + .5) * C); n.setMatrixAt(i, M); }); n.receiveShadow = true; escena.add(n); }
   const muros = [];
-  for (let y = 0; y < ALTO; y++) for (let x = 0; x < ANCHO; x++) if (piso[y * ANCHO + x]) for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!libre(null, x + i, y + j)) muros.push([(x + .5 + i * .55) * C, (y + .5 + j * .55) * C, i ? .22 : C + .22, j ? .22 : C + .22, j === 1 ? .7 : 2.1]);
-  for (const alto of [.7, 2.1]) { const l = muros.filter(m => m[4] === alto), n = new THREE.InstancedMesh(caja(1, alto, 1), mat(0x353a66, {metalness: .25}), l.length), borde = new THREE.InstancedMesh(caja(1, .12, 1), mat(0x8f9be0, {emissive: 0x2a3370}), l.length);
-    l.forEach(([x, z, w, d], i) => { M.makeScale(w, 1, d).setPosition(x, alto / 2, z); n.setMatrixAt(i, M); M.setPosition(x, alto + .05, z); borde.setMatrixAt(i, M); }); n.castShadow = n.receiveShadow = true; escena.add(n, borde); }
-  const letrero = (texto, color = "#fff", tam = 1) => { const c = document.createElement("canvas"); c.width = 512; c.height = 96; const g = c.getContext("2d"); g.font = "900 52px system-ui"; g.textAlign = "center"; g.lineWidth = 10; g.strokeStyle = "#000c"; g.strokeText(texto, 256, 66); g.fillStyle = color; g.fillText(texto, 256, 66); const s = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(c), depthTest: false, transparent: true})); s.scale.set(4.4 * tam, .82 * tam, 1); return s; };
-  for (const [n, x0, y0, x1, y1] of SALAS) { const s = letrero(n.toUpperCase(), "#ffd35a", 1.5); s.position.set((x0 + x1 + 1) / 2 * C, 3.7, (y0 + .6) * C); escena.add(s); const luz = new THREE.PointLight({"Zona Alien": 0x8affb0, Phoenix: 0xff9a50, Servidores: 0x50b0ff, Electricidad: 0xffe070}[n] ?? 0xffffff, 14, 17, 1.4); luz.position.set((x0 + x1 + 1) / 2 * C, 4.5, (y0 + y1 + 1) / 2 * C); luz.userData.sala = true; escena.add(luz); }
+  for (let y = 0; y < ALTO; y++) for (let x = 0; x < ANCHO; x++) if (piso[y * ANCHO + x]) for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!libre(null, x + i, y + j)) muros.push([(x + .5 + i * .55) * C, (y + .5 + j * .55) * C, i ? .22 : C + .22, j ? .22 : C + .22]);
+  { const alto = 3.5, n = new THREE.InstancedMesh(caja(1, alto, 1), mat(0x4a5188, {metalness: .2}), muros.length), borde = new THREE.InstancedMesh(caja(1, .12, 1), mat(0x8f9be0, {emissive: 0x2a3370}), muros.length), franja = new THREE.InstancedMesh(caja(1.02, .1, 1.02), mat(0x40d0ff, {emissive: 0x1880b0}), muros.length), zocalo = new THREE.InstancedMesh(caja(1.04, .4, 1.04), mat(0x252a48), muros.length);
+    muros.forEach(([x, z, w, d], i) => { for (const [m, y] of [[n, alto / 2], [borde, alto + .05], [franja, 1.25], [zocalo, .2]]) { M.makeScale(w, 1, d).setPosition(x, y, z); m.setMatrixAt(i, M); } }); n.castShadow = n.receiveShadow = true; escena.add(n, borde, franja, zocalo); }
+  const estrellitas = new Float32Array(1500); for (let i = 0; i < 1500; i += 3) { estrellitas[i] = Math.random() * 190 - 50; estrellitas[i + 1] = 14 + Math.random() * 40; estrellitas[i + 2] = Math.random() * 160 - 50; }
+  const cielo = new THREE.BufferGeometry(); cielo.setAttribute("position", new THREE.BufferAttribute(estrellitas, 3)); escena.add(new THREE.Points(cielo, new THREE.PointsMaterial({color: 0xcfd8ff, size: .35, fog: false})));
+  const letrero = (texto, color = "#fff", tam = 1) => { const c = document.createElement("canvas"); c.width = 512; c.height = 96; const g = c.getContext("2d"); g.font = "900 52px system-ui"; g.textAlign = "center"; g.lineWidth = 10; g.strokeStyle = "#000c"; g.strokeText(texto, 256, 66); g.fillStyle = color; g.fillText(texto, 256, 66); const s = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(c), depthWrite: false, transparent: true})); s.scale.set(4.4 * tam, .82 * tam, 1); return s; };
+  for (const [n, x0, y0, x1, y1] of SALAS) { const s = letrero(n.toUpperCase(), "#ffd35a", 1.5); s.position.set((x0 + x1 + 1) / 2 * C, n === "Redondel" ? 4 : 3.1, n === "Redondel" ? MESA.z : (y0 + y1 + 1) / 2 * C); escena.add(s); const luz = new THREE.PointLight({"Zona Alien": 0x8affb0, Phoenix: 0xff9a50, Servidores: 0x50b0ff, Electricidad: 0xffe070}[n] ?? 0xffffff, 14, 17, 1.4); luz.position.set((x0 + x1 + 1) / 2 * C, 4.5, (y0 + y1 + 1) / 2 * C); luz.userData.sala = true; escena.add(luz); }
   // decoracion
   const gira = [], parpadea = [];
   const en = (x, y) => centro(x, y);
@@ -425,7 +459,7 @@ async function crear3d() {
   malla(cil(2.4, 2.6, .9, 40), mat(0xb9b2a0), MESA.x, .45, MESA.z); malla(cil(.7, .8, .35, 24), mat(0x444a66), MESA.x, 1.05, MESA.z); const boton = malla(bola(.5, 24), mat(0xe2333f, {emissive: 0x7a0a12}), MESA.x, 1.25, MESA.z); boton.scale.y = .55;
   const marcas = TAREAS.map(t => { malla(caja(1, 1.3, .6), mat(0x4a5280, {metalness: .4}), t.x, .65, t.z - .7); const m = malla(new THREE.OctahedronGeometry(.38), mat(0xffd35a, {emissive: 0xb88a10}), t.x, 2.4, t.z - .7); return m; });
   const reparos = Object.fromEntries(Object.entries(REPARA).map(([k, p]) => { malla(caja(1.8, 1.7, .5), mat(0x7a2a30), p.x, .85, p.z + .7); const m = malla(new THREE.TorusGeometry(.7, .18, 10, 30), mat(0xff4040, {emissive: 0xff2020}), p.x, 2.9, p.z + .7); m.visible = false; return [k, m]; }));
-  const puertas = PUERTAS.map(([x, y]) => { const p = en(x, y), m = malla(caja(x === 16 || x === 28 ? .4 : C, 2.2, x === 16 || x === 28 ? C : .4), mat(0xd6383f, {metalness: .5, emissive: 0x40080c}), p.x, -1.2, p.z); return m; });
+  const puertas = PUERTAS.map(([x, y]) => { const p = en(x, y), m = malla(caja(x === 16 || x === 28 ? .4 : C, 3.4, x === 16 || x === 28 ? C : .4), mat(0xd6383f, {metalness: .5, emissive: 0x40080c}), p.x, -1.9, p.z); return m; });
   // personajes
   function personaje(e) {
     const g = new THREE.Group(), cuerpo = new THREE.Group(); g.add(cuerpo); escena.add(g);
@@ -443,6 +477,17 @@ async function crear3d() {
     const estrellas = new THREE.Group(); estrellas.position.y = 1.2; g.add(estrellas); for (let k = 0; k < 4; k++) { const s = malla(new THREE.OctahedronGeometry(.14), mat(0xffe14d, {emissive: 0xc79a00}), Math.cos(k * 1.57) * .7, 0, Math.sin(k * 1.57) * .7, estrellas); s.castShadow = false; } estrellas.visible = false;
     return {g, cuerpo, cabeza, ojos, piernas, brazos, cuchillo, piedra, nombre, estrellas, paso: 0, caida: 0, px: e.x, pz: e.z, arma: null, ta: 9, nom: e.nombre, color: e.color};
   }
+  // las manos que se ven en primera persona
+  escena.add(cam);
+  const vista = new THREE.Group(); cam.add(vista); vista.scale.setScalar(.5);
+  const mRopa = mat(0xe0343e), mPiel = mat(0xf0c3a0), acero = mat(0xeef2ff, {metalness: .9, roughness: .15, emissive: 0x445066});
+  const brazoV = lado => { const g = new THREE.Group(); g.position.set(lado * .46, -.3, -.85); vista.add(g); const manga = malla(new THREE.CapsuleGeometry(.11, .5, 6, 12), mRopa, lado * .08, -.12, .3, g); manga.rotation.x = 1.25; manga.rotation.z = lado * .25; const palma = malla(bola(.085, 14), mPiel, 0, 0, 0, g); palma.scale.set(1, .85, 1.25); const pulgar = malla(new THREE.CapsuleGeometry(.032, .07, 4, 8), mPiel, -lado * .085, .045, -.02, g); pulgar.rotation.x = -.9; return g; };
+  const manoI = brazoV(-1), manoD = brazoV(1);
+  const vCuchillo = new THREE.Group(); vCuchillo.rotation.set(1.0, .35, 0); manoD.add(vCuchillo); malla(caja(.09, .12, .28), mat(0x4a2a18), 0, .03, 0, vCuchillo); malla(caja(.22, .15, .05), mat(0x999999, {metalness: .8}), 0, .03, -.16, vCuchillo); malla(caja(.03, .15, .62), acero, 0, .05, -.5, vCuchillo); const vPunta = malla(new THREE.ConeGeometry(.08, .22, 4), acero, 0, .05, -.92, vCuchillo); vPunta.rotation.x = -Math.PI / 2; vPunta.scale.x = .25;
+  const vPiedra = malla(new THREE.DodecahedronGeometry(.15), mat(0x8a8d94, {roughness: .95}), -.02, .13, -.04, manoD);
+  const vPuno = malla(new THREE.CapsuleGeometry(.11, .08, 6, 12), mPiel, 0, .03, -.05, manoD); vPuno.rotation.z = Math.PI / 2;
+  vista.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = false; });
+  let miGolpe = 9, miArma = null, muerte = 0, andado = 0, ux = 0, uz = 0;
   let gente = [], chispas = [], rocas = [], temblor = 0, reloj = 0;
   function explotar(x, y, z, color, n = 22) { for (let k = 0; k < n; k++) { const m = malla(bola(.07 + Math.random() * .08, 6), mat(color, {emissive: color, emissiveIntensity: .6}), x, y, z); m.castShadow = false; chispas.push({m, v: [(Math.random() - .5) * 8, Math.random() * 7, (Math.random() - .5) * 8], t: .8 + Math.random() * .5}); } }
   const api = {
@@ -450,6 +495,8 @@ async function crear3d() {
     ataque(ev) {
       const a = gente[ev.de], b = gente[ev.a]; if (!a || !b) return;
       a.arma = ev.arma; a.ta = 0; b.demora = ev.arma === "piedra" ? .5 : .22;
+      if (ev.de === miId) { miGolpe = 0; miArma = ev.arma; }
+      if (ev.a === miId) { const q = S.ents[ev.de]; muerte = 2.6; mio.a = Math.atan2(q.x - mio.x, q.z - mio.z); incl = 0; a.g.position.set(q.x, 0, q.z); a.cuerpo.rotation.y = Math.atan2(mio.x - q.x, mio.z - q.z); }
       if (ev.arma === "piedra") rocas.push({m: malla(new THREE.DodecahedronGeometry(.3), mat(0x8a8d94, {roughness: .95}), a.g.position.x, 1.8, a.g.position.z), de: a, a: b, t: -.15});
       else setTimeout(() => { explotar(b.g.position.x, 1.5, b.g.position.z, ev.arma === "mano" ? 0xffe14d : 0xff9a3c); temblor = .35; }, 220);
     },
@@ -467,7 +514,7 @@ async function crear3d() {
         if (gente.length !== S.ents.length || S.ents.some((e, i) => gente[i].nom !== e.nombre)) { api.reiniciar(); gente = S.ents.map(personaje); }
         marcas.forEach((m, k) => { m.visible = !!yoE && yoE.tareas.includes(k) && !yoE.hechas.includes(k); m.rotation.y += dt * 2.5; m.position.y = 2.4 + Math.sin(reloj * 3 + k) * .2; });
         for (const [k, m] of Object.entries(reparos)) { m.visible = S.sab?.tipo === k; m.rotation.y += dt * 4; m.scale.setScalar(1 + .2 * Math.sin(reloj * 8)); }
-        for (const m of puertas) m.position.y += ((S.puertas > S.t ? 1.1 : -1.3) - m.position.y) * dt * 8;
+        for (const m of puertas) m.position.y += ((S.puertas > S.t ? 1.7 : -1.9) - m.position.y) * dt * 8;
         S.ents.forEach((e, i) => {
           const p = gente[i], propio = i === miId, tendido = S.cuerpos.some(c => c.id === i);
           if (p.demora > 0) p.demora -= dt;
@@ -476,7 +523,7 @@ async function crear3d() {
           p.g.position.x += (e.x - p.g.position.x) * k; p.g.position.z += (e.z - p.g.position.z) * k;
           const v = Math.hypot(p.g.position.x - p.px, p.g.position.z - p.pz) / Math.max(dt, .001); p.px = p.g.position.x; p.pz = p.g.position.z;
           const fantasma = !e.vivo && propio && !tendido;
-          p.g.visible = e.vivo || tendido || fantasma || (!!yoE && !yoE.vivo);
+          p.g.visible = !propio && (e.vivo || tendido || (!!yoE && !yoE.vivo));
           const cae = !e.vivo && tendido && !(p.demora > 0);
           p.caida += ((cae ? 1 : 0) - p.caida) * Math.min(1, dt * 9);
           let dif = e.a - p.cuerpo.rotation.y; dif = Math.atan2(Math.sin(dif), Math.cos(dif)); p.cuerpo.rotation.y += dif * Math.min(1, dt * 14);
@@ -500,19 +547,47 @@ async function crear3d() {
           p.estrellas.visible = p.caida > .6; p.estrellas.rotation.y += dt * 5;
           if (fantasma || (!e.vivo && !tendido)) { p.cuerpo.position.y = .6 + Math.sin(reloj * 3 + i) * .2; }
           p.g.traverse(o => { if (o.isMesh) { const trans = !e.vivo && !tendido; if (o.material.transparent !== trans) { o.material.transparent = trans; o.material.opacity = trans ? .35 : 1; o.material.needsUpdate = true; } } });
-          p.nombre.visible = !apagado || propio || (!!yoE && dist(yoE, e) < 7);
+          p.nombre.visible = !apagado || (!!yoE && dist(yoE, e) < 7);
+          const tam = yoE ? Math.max(.12, Math.min(1, dist(yoE, e) / 11)) : 1; p.nombre.scale.set(2.64 * tam, .49 * tam, 1); p.nombre.position.y = 2.6 + .25 * tam;
         });
       } else if (gente.length) api.reiniciar();
       rocas = rocas.filter(q => { q.t += dt; const k = Math.max(0, Math.min(1, q.t / .38)), a = q.de.g.position, b = q.a.g.position; q.m.visible = q.t > 0; q.m.position.set(a.x + (b.x - a.x) * k, 1.8 - .3 * k + Math.sin(k * Math.PI) * 1.8, a.z + (b.z - a.z) * k); q.m.rotation.x += dt * 18; q.m.rotation.z += dt * 11; if (k >= 1) { explotar(b.x, 1.7, b.z, 0xb9bdc6, 26); temblor = .45; escena.remove(q.m); return false; } return true; });
       chispas = chispas.filter(c => { c.t -= dt; c.v[1] -= 16 * dt; c.m.position.x += c.v[0] * dt; c.m.position.y = Math.max(.08, c.m.position.y + c.v[1] * dt); c.m.position.z += c.v[2] * dt; c.m.scale.setScalar(Math.max(.01, Math.min(1, c.t))); if (c.t <= 0) { escena.remove(c.m); return false; } return true; });
       const vivos = S?.ents.filter(e => e.vivo) || [];
       const foco = yoE || (S && !modo ? vivos[mirar % vivos.length] : null) || {x: MESA.x + Math.sin(reloj * .15) * 14, z: MESA.z + Math.cos(reloj * .15) * 8};
-      const lejos = S?.fase === "reunion" ? 12 : yoE ? 14 : 22;
-      cam.position.x += (foco.x - cam.position.x) * Math.min(1, dt * 6); cam.position.y += (lejos + 2 - cam.position.y) * Math.min(1, dt * 3); cam.position.z += (foco.z + lejos * .78 - cam.position.z) * Math.min(1, dt * 6);
-      temblor = Math.max(0, temblor - dt);
-      const sac = () => (Math.random() - .5) * temblor * .9;
-      cam.lookAt(cam.position.x + sac(), 0, cam.position.z - lejos * .78 + sac());
+      temblor = Math.max(0, temblor - dt); muerte = Math.max(0, muerte - dt); miGolpe += dt;
+      const sac = () => (Math.random() - .5) * temblor;
+      const fov = yoE ? 72 : 50; if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); }
+      if (yoE) {                                               // primera persona
+        const v = Math.hypot(yoE.x - ux, yoE.z - uz) / Math.max(dt, .001); ux = yoE.x; uz = yoE.z;
+        const camina = v > .5 && v < 20; if (camina) andado += dt * 11;
+        const cae = muerte > 0 && muerte < 2 ? Math.sin(Math.min(1, (2 - muerte) / .5) * Math.PI / 2) * Math.min(1, muerte / .4) : 0;
+        const ojo = (yoE.vivo || muerte > 0 ? 2.05 : 2.7) - cae * 1.55 + (camina && yoE.vivo ? Math.abs(Math.sin(andado)) * .09 : 0);
+        let atras = muerte > 0 ? 1.5 * Math.min(1, (2.6 - muerte) / .15, muerte / .5) : 0;
+        while (atras > 0 && !cabe(null, yoE.x - Math.sin(yoE.a) * atras, yoE.z - Math.cos(yoE.a) * atras)) atras -= .25;
+        atras = Math.max(0, atras);
+        cam.position.set(yoE.x - Math.sin(yoE.a) * atras + sac() * .3, ojo + sac() * .3, yoE.z - Math.cos(yoE.a) * atras + sac() * .3);
+        cam.rotation.set(incl + cae * .5 + sac() * .08, yoE.a + Math.PI, cae * .9 + sac() * .08, "YXZ");
+        vista.visible = yoE.vivo && S.fase === "juego";
+        mRopa.color.setHex(yoE.color);
+        const asesino = yoE.rol === "i", t = miGolpe, atacando = t < .6;
+        const enMano = atacando ? miArma : asesino ? arma : null;
+        vCuchillo.visible = enMano === "cuchillo"; vPiedra.visible = enMano === "piedra" && !(atacando && t > .15); vPuno.visible = enMano === "mano";
+        const vaiven = camina ? Math.sin(andado) * .05 : Math.sin(reloj * 2) * .012;
+        manoI.position.set(-.5, -.36 - vaiven, -.85); manoD.position.set(.4, -.27 + vaiven, -.85); manoD.rotation.set(0, 0, 0);
+        if (atacando) {
+          const k = t < .16 ? t / .16 : Math.max(0, 1 - (t - .16) / .44), golpeando = t >= .12;
+          if (miArma === "cuchillo") { manoD.position.set(.4 - (golpeando ? .36 * k : 0), -.27 + (golpeando ? .06 * k : .3 * k), -.85 - (golpeando ? .7 * k : 0)); manoD.rotation.x = golpeando ? -.75 * k : .5 * k; }
+          else if (miArma === "mano") { manoD.position.set(.4 - (golpeando ? .34 * k : -.15 * k), -.27 + .18 * k, -.85 + (golpeando ? -.9 * k : .3 * k)); }
+          else { manoD.position.set(.4, -.27 + (golpeando ? .25 * k : .45 * k), -.85 + (golpeando ? -.8 * k : .35 * k)); manoD.rotation.x = golpeando ? -.9 * k : 1.1 * k; }
+        }
+      } else {                                                 // menu y espectadores: vista desde arriba
+        cam.position.x += (foco.x - cam.position.x) * Math.min(1, dt * 6); cam.position.y += (24 - cam.position.y) * Math.min(1, dt * 3); cam.position.z += (foco.z + 15 - cam.position.z) * Math.min(1, dt * 6);
+        cam.lookAt(cam.position.x, 0, cam.position.z - 15); vista.visible = false;
+      }
+      $("rojo").style.opacity = yoE ? Math.min(1, muerte / 1.4) : 0;
       sol.position.set(foco.x + 14, 28, foco.z + 10); sol.target.position.set(foco.x, 0, foco.z);
+      escena.fog.near = apagado ? 2 : 30; escena.fog.far = apagado ? 15 : 75;
       linterna.position.set(foco.x, 3, foco.z); linterna.intensity = apagado ? 22 : 0;
       boton.position.y = 1.25 + Math.sin(reloj * 3) * .05;
       r.render(escena, cam);
@@ -537,12 +612,15 @@ try {
   vista3d = await crear3d();
 } catch (err) { console.error(err); aviso("No se pudo cargar el motor 3D (revisa tu conexión)"); avisoHasta = Date.now() + 1e9; if (prueba) document.title += " | 3D FALLA " + err.message; }
 if (prueba) {
-  solo(); S.ents[0].rol = "i"; for (const o of S.ents.slice(1)) o.rol = o.id === 1 ? "i" : "t"; sincronizar(); const e = S.ents[0], v = S.ents.find(o => o.rol === "t");
+  solo(); sincronizar(); vista3d?.dibujar(.001); S.ents[0].rol = "i"; for (const o of S.ents.slice(1)) o.rol = o.id === 1 ? "i" : "t"; sincronizar(); const e = S.ents[0], v = S.ents.find(o => o.rol === "t");
   S.ents.forEach(o => o.bot = false); e.cd = 0; v.x = mio.x + 2; v.z = mio.z; e.x = mio.x; e.z = mio.z;
-  const demo = location.search.includes("reunion");
-  actuar(S, 0, {tipo: "atacar", arma: "cuchillo", obj: v.id}); sincronizar();
+  const demo = location.search.includes("reunion"), victima = location.search.includes("victima"), parado = location.search.includes("parado");
+  mio.a = e.a = Math.PI / 2;
+  if (victima) { const q = S.ents[1]; q.cd = 0; e.rol = "t"; q.x = mio.x + 2; q.z = mio.z; v.x = MESA.x; actuar(S, 1, {tipo: "atacar", arma: "cuchillo", obj: 0}); }
+  else if (!parado) actuar(S, 0, {tipo: "atacar", arma: "cuchillo", obj: v.id});
+  sincronizar();
   if (demo) { actuar(S, 0, {tipo: "reportar"}); sincronizar(); }
-  for (let k = 0; k < 24 && vista3d; k++) { vista3d.dibujar(1 / 30); S.t += 1 / 30; }
+  for (let k = 0; k < (victima ? 12 : 8) && vista3d; k++) { vista3d.dibujar(1 / 30); S.t += 1 / 30; }
   pintar(); minimapa(); if (vista3d) { vista3d.dibujar(.001); if (!document.title.includes("3D")) document.title += " | 3D ok"; }
 } else {
   requestAnimationFrame(ciclo);
