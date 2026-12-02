@@ -85,6 +85,8 @@ function avanzar(b, dt) {
 }
 const fuera = b => b.y < -R || b.y > H + R;                  // salio por un costado de la mesa
 const receptor = b => b.vx < 0 ? 0 : 1;
+const REBOTE = .66;                                          // punto del trayecto en que toca la mesa
+const recorrido = b => Math.max(0, Math.min(1, (b.vx > 0 ? b.x - X[0] : X[1] - b.x) / (X[1] - X[0])));
 const fondo = b => b.vx < 0 ? b.x - X[0] : X[1] - b.x;       // distancia que le falta para pasar al receptor
 function contacto(b, y, adel) {
   const alineada = Math.abs(b.y - y) <= PALA / 2 + R, d = fondo(b);
@@ -102,6 +104,44 @@ function salir(e, id) {
   return n;
 }
 
+// ---------------------------------------------------------------- sonido (generado en el navegador)
+let audio = null, silencio = false;
+const sonados = [];
+function despertar() {
+  try { audio = audio || new AudioContext(); if (audio.state === "suspended") audio.resume(); } catch {}
+}
+addEventListener("pointerdown", despertar, true); addEventListener("keydown", despertar, true);
+function tono(f0, f1, dur, vol, tipo = "sine", espera = 0) {
+  const t = audio.currentTime + espera, o = audio.createOscillator(), v = audio.createGain();
+  o.type = tipo; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  v.gain.setValueAtTime(vol, t); v.gain.exponentialRampToValueAtTime(.001, t + dur);
+  o.connect(v); v.connect(audio.destination); o.start(t); o.stop(t + dur);
+}
+function chasquido(frec, dur, vol) {                         // golpe seco: ruido filtrado
+  const n = Math.floor(audio.sampleRate * dur), b = audio.createBuffer(1, n, audio.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
+  const f = audio.createBufferSource(), filtro = audio.createBiquadFilter(), v = audio.createGain();
+  f.buffer = b; filtro.type = "bandpass"; filtro.frequency.value = frec; filtro.Q.value = 1.2; v.gain.value = vol;
+  f.connect(filtro); filtro.connect(v); v.connect(audio.destination); f.start();
+}
+function sonar(cual, fuerza = 0) {                           // fuerza: 0 suave a 1 remate
+  sonados.push(cual);
+  if (!audio || silencio) return;
+  if (cual === "raqueta") { chasquido(1700 + fuerza * 1500, .06, .5 + fuerza * .9); tono(620 + fuerza * 420, 280, .07, .18 + fuerza * .2, "triangle");
+    if (fuerza > .6) chasquido(500, .16, .8); }
+  else if (cual === "mesa") { tono(1550, 1100, .045, .22); chasquido(3200, .03, .25); }
+  else if (cual === "gana") [660, 880].forEach((f, i) => tono(f, f, .14, .18, "square", i * .12));
+  else if (cual === "pierde") [330, 220].forEach((f, i) => tono(f, f * .9, .2, .18, "sawtooth", i * .17));
+  else if (cual === "fin") [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tono(f, f, .22, .2, "square", i * .14));
+}
+function sonidoDeCambio(antes, e) {
+  if (e.fase === "juego" && e.bola) { sonar("raqueta", Math.max(0, Math.min(1, (Math.hypot(e.bola.vx, e.bola.vy) - 350) / 600))); return; }
+  const punto = antes && [0, 1].find(k => e.marcador[k] === antes.marcador[k] + 1);
+  if (punto === undefined || punto === null || punto === false) return;
+  if (e.fase === "fin") sonar("fin");
+  else { const i = e.jugadores.findIndex(j => j.id === yo.id); sonar(i >= 0 && equipo(i) !== punto ? "pierde" : "gana"); }
+}
+
 // ---------------------------------------------------------------- conexion
 function leer(v) { try { const e = JSON.parse(v); return e && e.marcador ? e : vacio(); } catch { return vacio(); } }
 const traer = m => enLinea ? leer(WA.state.loadVariable(m)) : (locales[m] || vacio());
@@ -112,8 +152,9 @@ function guardar(e, m = mesa) {
   if (m === mesa) poner(e);
 }
 function poner(e) {
+  const antes = E;
   E = e;
-  if (e.num !== visto) { visto = e.num; bola = e.fase === "juego" && e.bola ? {...e.bola} : null; enviada = false; botError = (Math.random() - .5) * PALA * 1.15; }
+  if (e.num !== visto) { if (visto >= 0) sonidoDeCambio(antes, e); visto = e.num; bola = e.fase === "juego" && e.bola ? {...e.bola} : null; enviada = false; botError = (Math.random() - .5) * PALA * 1.15; }
   panel();
 }
 function ver(m) { mesa = m; visto = -1; for (const k in palas) delete palas[k]; poner(traer(m)); }
@@ -147,6 +188,7 @@ function panel() {
     if (abandonada(E)) boton("Liberar mesa abandonada", () => { const n = vacio(); n.num = E.num + 1; guardar(n); });
     if (E.jugadores.length) el("div", {textContent: "Estás de espectador en esta mesa", style: "font-size:13px;opacity:.8"}, $("acciones"));
   }
+  boton(silencio ? "🔇 Sonido apagado" : "🔊 Sonido", () => { silencio = !silencio; despertar(); panel(); });
 }
 function intentarSaque() { if (E && E.fase === "saque" && activo(E, E.saque) === sentado()) guardar(sacar(E)); }
 const lado = () => E && sentado() >= 0 ? equipo(sentado()) : 0;          // desde que extremo miro la mesa
@@ -202,7 +244,9 @@ function logica(dt, t) {
     return;
   }
   if (!bola || enviada) return;
+  const previo = recorrido(bola);
   avanzar(bola, dt);
+  if (previo < REBOTE && recorrido(bola) >= REBOTE && !fuera(bola)) sonar("mesa");
   const k = receptor(bola), i = activo(E, k);
   if (i < 0) return;
   if (!controlo(i)) {                                        // espera la decision del equipo que recibe
@@ -228,9 +272,9 @@ function punto3d(x, y, z = 0) {                     // x: a lo largo, y: a lo an
 function cara(puntos, color) { g.fillStyle = color; g.beginPath(); puntos.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill(); }
 function raya(a, b, color, ancho) { g.strokeStyle = color; g.lineWidth = ancho; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); }
 function altura(b) {                                // vuela, rebota en el lado rival y sube a la paleta
-  const p = Math.max(0, Math.min(1, (b.vx > 0 ? b.x - X[0] : X[1] - b.x) / (X[1] - X[0])));
-  if (p < .66) { const q = p / .66; return 45 * (1 - q) + 115 * Math.sin(Math.PI * q); }
-  return 85 * Math.sin(Math.PI * (p - .66) / .34 * .72);
+  const p = recorrido(b);
+  if (p < REBOTE) { const q = p / REBOTE; return 45 * (1 - q) + 115 * Math.sin(Math.PI * q); }
+  return 85 * Math.sin(Math.PI * (p - REBOTE) / (1 - REBOTE) * .72);
 }
 function paleta(k) {
   const i = activo(E, k);
@@ -323,9 +367,13 @@ if (location.search.includes("prueba")) {
   const salio = E.marcador[1] === 1 && E.marcador[0] === 0;
   // adelantar la raqueta alcanza la pelota antes y con mas fuerza
   const swing = contacto({x: X[0] + 90, y: 200, vx: -300}, 200, 100) === "golpe" && contacto({x: X[0] + 90, y: 200, vx: -300}, 200, 0) === null;
+  poner(nuevoPartido(E)); guardar(punto(E, 0)); guardar(punto(E, 1)); guardar(sacar(E));
+  for (let k = 0; k < 200 && !sonados.includes("mesa"); k++) logica(1 / 60, k * 16);
   poner(nuevoPartido(E)); E.marcador = [4, 3]; guardar(sacar(E)); miA = 40;
   for (let k = 0; k < 22; k++) avanzar(bola, 1 / 60);
-  document.title = "PRUEBA " + bien + "/40 efecto " + conEfecto + " fuera " + salio + " swing " + swing + " potencia " + potencias.join("<");
+  const faltan = ["raqueta", "mesa", "gana", "pierde"].filter(n => !sonados.includes(n));
+  despertar(); for (const n of ["raqueta", "mesa", "gana", "pierde", "fin"]) sonar(n, 1);       // los sonidos no deben fallar
+  document.title = "PRUEBA sonidos " + (faltan.length ? "faltan " + faltan : "ok") + " | " + bien + "/40 efecto " + conEfecto + " fuera " + salio + " swing " + swing + " potencia " + potencias.join("<");
 } else {
   let origen = "https://play.workadventu.re";
   try { if (document.referrer) origen = new URL(document.referrer).origin; } catch {}
