@@ -267,12 +267,12 @@ $("centro").onclick = () => { mira.sx = mira.sy = 0; pintarBola(); };
 $("elev").oninput = () => { mira.el = +$("elev").value; $("grados").textContent = mira.el + "°"; };
 const lienzo = $("c");
 lienzo.oncontextmenu = ev => ev.preventDefault();
-lienzo.onpointerdown = ev => { despertar(); arrastre = {x: ev.clientX, y: ev.clientY, orbita: ev.button === 2 || camara === "libre" || !miTurno()}; lienzo.setPointerCapture(ev.pointerId); if (!arrastre.orbita && !["taco", "jugador", "seguir"].includes(camara)) apuntarA(ev); };
+lienzo.onpointerdown = ev => { despertar(); arrastre = {x: ev.clientX, y: ev.clientY, lado: camara === "seguir" ? -1 : 1, orbita: ev.button === 2 || camara === "libre" || !miTurno()};   // en "seguir" el arrastre horizontal va al reves lienzo.setPointerCapture(ev.pointerId); if (!arrastre.orbita && !["taco", "jugador", "seguir"].includes(camara)) apuntarA(ev); };
 lienzo.onpointermove = ev => {
   if (!arrastre) return;
   const dx = ev.clientX - arrastre.x, dy = ev.clientY - arrastre.y; arrastre.x = ev.clientX; arrastre.y = ev.clientY;
-  if (arrastre.orbita) { if (camara !== "libre") { if (Math.abs(dx) + Math.abs(dy) < 2) return; camara = "libre"; panel(); } orbita.az -= dx * .007; orbita.alt = Math.max(.08, Math.min(1.5, orbita.alt + dy * .006)); }
-  else if (["taco", "jugador", "seguir"].includes(camara)) mira.a += dx * (ev.shiftKey ? .0006 : .0042);
+  if (arrastre.orbita) { if (camara !== "libre") { if (Math.abs(dx) + Math.abs(dy) < 2) return; camara = "libre"; panel(); } orbita.az -= dx * arrastre.lado * .007; orbita.alt = Math.max(.08, Math.min(1.5, orbita.alt + dy * .006)); }
+  else if (["taco", "jugador", "seguir"].includes(camara)) mira.a += dx * arrastre.lado * (ev.shiftKey ? .0006 : .0042);
   else apuntarA(ev);
 };
 lienzo.onpointerup = lienzo.onpointercancel = () => arrastre = null;
