@@ -375,7 +375,7 @@ function camaraLibre(W, f, d, lado, dist, justo) {
 const nuevoJugador = (tk, nombre, color) => ({tk, nombre, color, entro: Date.now(), x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, vida: 100, escudo: 0, vivo: false, partida: -1, aire: "", agachado: false, bajas: 0, arma: "pico", rz: 0, visto: 0, golpe: 9, vape: 99, conVape: false, conCig: false, fumaCig: false, ag: 0, eq: -1, carro: -1, asiento: 0, desliza: 0, libre: false, paraca: false, volando: false, golpazo: "", gancho: null, cd: null});
 function crearJuego(tk, enviar, avisar) {
   return {tk, enviar, avisar, ronda: 0, murio: -1, pendiente: 0, sala: "br", censo: new Map(), solo: false, renueva: 0, gente: new Map(), unido: false, desde: 0, partida: {fase: "sala", id: 0, t: 0, semilla: 1, lista: [], ganador: null, jefe: null}, W: crearMapa(1), clave: -1, inv: [null, null, null, null, null], sel: -1, mats: {madera: 0, piedra: 0, metal: 0}, mun: {ligera: 0, media: 0, cartuchos: 0, pesada: 0, cohete: 0},
-    obra: false, pieza: "pared", material: "madera", recarga: 0, cadencia: 0, uso: 0, proy: [], matador: null, nitro: 100, zoomN: 1, medallas: [], reanima: null, camionListo: {}, atropellos: {}, reloj: 0, formato: "completa", creditos: 0, racha: 0, ult: 0, hab: {c: 0, q: 0, e: 0}, cobrada: 0, canal: null, medio: 0, ciego: 0, lento: 0, revelados: {}, rafaga: 0, mantiene: false};
+    obra: false, pieza: "pared", material: "madera", recarga: 0, cadencia: 0, uso: 0, proy: [], matador: null, nitro: 100, fijando: null, zoomN: 1, medallas: [], reanima: null, camionListo: {}, atropellos: {}, reloj: 0, formato: "completa", creditos: 0, racha: 0, ult: 0, hab: {c: 0, q: 0, e: 0}, cobrada: 0, canal: null, medio: 0, ciego: 0, lento: 0, revelados: {}, rafaga: 0, mantiene: false};
 }
 const yoDe = J => J.gente.get(J.tk);
 const unidos = J => [...J.gente.values()].sort((a, b) => a.entro - b.entro || (a.tk < b.tk ? -1 : 1));
@@ -397,7 +397,7 @@ function iniciar(J) {
 function preparar(J) {                                          // al empezar una partida: mapa nuevo y todos al bus
   const P = J.partida;
   if (P.fase === "sala" || P.id === J.clave) return;
-  J.medallas = []; J.reanima = null; J.camionListo = {};
+  J.medallas = []; J.reanima = null; J.camionListo = {}; J.fijando = null;
   J.clave = P.id; J.ronda = P.ronda || 0; J.murio = -1; J.pendiente = 0; J.W = P.modo === "duelo" ? crearArena() : P.modo === "tac" ? crearBomba() : crearMapa(P.semilla); J.proy = []; J.matador = null;
   limpiarControles(J);
   const p = yoDe(J);
@@ -510,12 +510,36 @@ function golpearAlgo(J, o, d, arma, dano, alcance, dObra) {      // un proyectil
   return {dist: m.dist, caja: m.caja};
 }
 const deMano = w => w === "granada" || w === "impulso" || w === "choque";
-function lanzar(J, w, o, d) { const a = ARMAS[w], q = {id: J.tk + "-" + (J.nProy = (J.nProy || 0) + 1), x: o[0], y: o[1], z: o[2], vx: d[0] * a.proyectil, vy: d[1] * a.proyectil + (deMano(w) ? 6 : 0), vz: d[2] * a.proyectil, w, t: 0, mio: true}; J.proy.push(q); J.enviar({e: {...sello(J), t: "proy", id: q.id, x: q.x, y: q.y, z: q.z, vx: q.vx, vy: q.vy, vz: q.vz, w}}); }
+function lanzar(J, w, o, d, blanco) { const a = ARMAS[w], q = {blanco, id: J.tk + "-" + (J.nProy = (J.nProy || 0) + 1), x: o[0], y: o[1], z: o[2], vx: d[0] * a.proyectil, vy: d[1] * a.proyectil + (deMano(w) ? 6 : 0), vz: d[2] * a.proyectil, w, t: 0, mio: true}; J.proy.push(q); J.enviar({e: {...sello(J), t: "proy", id: q.id, x: q.x, y: q.y, z: q.z, vx: q.vx, vy: q.vy, vz: q.vz, w}}); }
 function dispersion(J, a, w, p, apuntando) {                    // en el modo tactico: quieto aciertas, corriendo no
   const vel = Math.hypot(p.vx, p.vz);
   if (!esTac(J)) return a.disp * (apuntando ? .45 : 1) * (p.agachado ? .75 : 1) * (vel > 6 ? 1.7 : 1) + (w === "franco" && !apuntando ? .05 : 0);
   if (w === "cuchillas") return 0;
   return (a.disp * (apuntando ? .6 : 1) + (vel > 3.8 ? .05 : vel > 1.5 ? .012 : 0) + (p.suelo ? 0 : .09) + (J.rafaga || 0) * .0028 * (a.auto ? 1 : .6)) * (p.agachado ? .7 : 1) + (w === "halcon" && !apuntando ? .06 : 0);
+}
+const FIJA = .45;                                              // segundos con la mira encima para fijar un vehiculo
+const centroDe = c => [c.x, c.y + (CARROS[c.tipo].caja?.[2] || 1.05) * .55, c.z];
+function enfoque(J, c) {                                       // que tan centrado esta ese vehiculo en la mira (null si no se puede fijar)
+  const p = yoDe(J), yo = J.W.carros[p.carro]; if (!c || c.quitado || c === yo || ocupantes(J, c.i).some(o => aliado(J, o.tk))) return null;
+  const q = centroDe(c), v = [q[0] - J.mira.o[0], q[1] - J.mira.o[1], q[2] - J.mira.o[2]], d = Math.hypot(...v); if (d < 6 || d > 230) return null;
+  const ang = Math.acos(Math.max(-1, Math.min(1, (v[0] * J.mira.d[0] + v[1] * J.mira.d[1] + v[2] * J.mira.d[2]) / d)));
+  const desde = [yo.x, yo.y + 2.6, yo.z], u = [q[0] - desde[0], q[1] - desde[1], q[2] - desde[2]], l = Math.hypot(...u); if (rayoMundo(J.W, desde, u.map(k => k / l), l - 2.5).caja) return null;   // detras de una pared no
+  return {ang, tol: .035 + Math.atan(1.4 / d)};
+}
+function fijar(J, dt) {
+  if (armaMontada(J) !== "obus" || !J.mira) { J.fijando = null; return; }
+  let F = J.fijando; const e = F && enfoque(J, J.W.carros[F.i]);
+  if (F && (!e || e.ang > (F.listo ? .24 : e.tol * 1.3))) F = J.fijando = null;            // ya fijado aguanta aunque muevas un poco la mira
+  if (!F || F.listo && e.ang > e.tol) { let mejor = null; for (const c of J.W.carros || []) { const q = enfoque(J, c); if (q && q.ang < q.tol && (!mejor || q.ang < mejor.ang)) mejor = {i: c.i, ang: q.ang}; } if (mejor && mejor.i !== F?.i) F = J.fijando = {i: mejor.i, t: 0, listo: false}; }
+  if (F && !F.listo) { F.t += dt; if (F.t >= FIJA) { F.listo = true; J.avisar({t: "fijado"}); } }
+}
+function perseguir(J, q, dt) {                                 // el obus persigue al vehiculo fijado, adelantandose a su movimiento
+  const c = J.W.carros?.[q.blanco]; if (!c || c.quitado) { q.blanco = undefined; return; }
+  const v = Math.hypot(q.vx, q.vy, q.vz) || 1, o = centroDe(c), d = Math.hypot(o[0] - q.x, o[1] - q.y, o[2] - q.z), t = Math.min(1.2, d / v);
+  if (d < 2.4) { q.cerca = true; return; }
+  const u = [o[0] + c.vx * t - q.x, o[1] - q.y, o[2] + c.vz * t - q.z], n = Math.hypot(...u) || 1, a = [q.vx / v, q.vy / v, q.vz / v], b = u.map(k => k / n), ang = Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])));
+  if (ang > .001) { const f = Math.min(1, (d < 25 ? 9 : 4.5) * dt / ang), w = a.map((k, i) => k + (b[i] - k) * f), m = Math.hypot(...w) || 1; q.vx = w[0] / m * v; q.vy = w[1] / m * v; q.vz = w[2] / m * v; }
+  q.aviso = (q.aviso || 0) - dt; if (q.aviso <= 0) { q.aviso = .12; const r = k => Math.round(k * 100) / 100; J.enviar({e: {t: "guia", id: q.id, x: r(q.x), y: r(q.y), z: r(q.z), vx: r(q.vx), vy: r(q.vy), vz: r(q.vz), ...sello(J)}}); }
 }
 function bocaVehiculo(c, w, d) {                                 // de donde sale el disparo del vehiculo
   const T = CARROS[c.tipo], y = T.torreta ? Math.atan2(d[0], d[2]) : c.yaw, f = T.tanque ? (w === "obus" ? 4.4 : 1.6) : T.torreta ? 1.8 : c.tipo === "caza" ? 4.6 : 3.7;
@@ -526,7 +550,9 @@ function canonazo(J, o, d, azar, w) {
   const nariz = bocaVehiculo(c, w, d), m = rayoMundo(J.W, o, d, 300), g = rayoGente(J, o, d, m.dist), k = rayoCarro(J, o, d, g.quien ? g.dist : m.dist), dm = k.carro ? k.dist : g.quien ? g.dist : m.dist;
   let v = [o[0] + d[0] * dm - nariz[0], o[1] + d[1] * dm - nariz[1], o[2] + d[2] * dm - nariz[2]]; const l = Math.hypot(...v) || 1; v = v.map(q => q / l + (azar() - .5) * 2 * a.disp);
   const n = Math.hypot(...v); v = v.map(q => q / n); J[reloj] = a.cad;
-  if (a.proyectil) { lanzar(J, w, nariz, v); J.avisar({t: "canonazo", a: nariz}); return true; }
+  const blanco = w === "obus" && J.fijando?.listo ? J.W.carros[J.fijando.i] : null;
+  if (blanco) { const q = centroDe(blanco), u = [q[0] - nariz[0], q[1] - nariz[1], q[2] - nariz[2]], m2 = Math.hypot(...u) || 1; v = u.map(k => k / m2); }
+  if (a.proyectil) { lanzar(J, w, nariz, v, blanco?.i); J.avisar({t: "canonazo", a: nariz}); return true; }
   const q = golpearAlgo(J, nariz, v, w, a.dano, a.alcance, a.obra), r1 = x => Math.round(x * 10) / 10;
   const tiro = {t: "tiro", quien: J.tk, w, a: nariz.map(r1), b: [[nariz[0] + v[0] * q.dist, nariz[1] + v[1] * q.dist, nariz[2] + v[2] * q.dist].map(r1)]}; J.enviar({e: tiro}); J.avisar(tiro); return true;
 }
@@ -928,9 +954,9 @@ function paso(J, m, dt) {
   J.renueva = Math.max(0, J.renueva - dt);                 // solo la cuenta atras que se ve en pantalla
   J.proy = J.proy.filter(q => {                                 // cohetes y granadas en vuelo
     q.t += dt; if (deMano(q.w)) q.vy -= 20 * dt;
-    const A = ARMAS[q.w]; if (q.mio && A.guia && q.t > .15) guiar(J, q, A, dt);
+    const A = ARMAS[q.w]; if (q.mio && A.guia && q.t > .15) guiar(J, q, A, dt); if (q.mio && q.blanco !== undefined) perseguir(J, q, dt);
     const v = Math.hypot(q.vx, q.vy, q.vz) || 1, d = [q.vx / v, q.vy / v, q.vz / v], m = rayoMundo(J.W, [q.x, q.y, q.z], d, v * dt + .2), g = q.mio ? rayoGente(J, [q.x, q.y, q.z], d, v * dt + .2) : {}, kc = A.cohete && q.mio ? rayoCarro(J, [q.x, q.y, q.z], d, v * dt + .2) : {};
-    const pega = m.dist < v * dt + .2 || g.quien || !!kc.carro;
+    const pega = m.dist < v * dt + .2 || g.quien || !!kc.carro || q.cerca;
     if (pega && (q.w === "granada" || q.w === "choque") && !g.quien) { q.vy = Math.abs(q.vy) * .45; q.vx *= .6; q.vz *= .6; if (m.caja && q.y < m.caja.y1 - .1) { q.vx *= -.7; q.vz *= -.7; } } else if (!pega) { q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; }
     if (q.y < .1) q.y = .1;
     if ((A.cohete && (pega || q.t > (A.vida || 6))) || (q.w === "granada" && q.t > 2.6) || (q.w === "choque" && q.t > 1.5) || (q.w === "impulso" && (pega || q.t > 4))) { if (q.mio) { const e = {t: "boom", x: q.x, y: q.y, z: q.z, w: q.w, de: J.tk, ...sello(J)}; J.enviar({e}); explotar(J, e); } return false; }
@@ -1265,6 +1291,7 @@ function avisar(a) {
   if (a.t === "revivido") { panel = ""; grande = ["👼 ¡Te resucitaron!", Date.now() + 2000]; [523, 784, 1047].forEach((f, i) => tono(f, f, .2, .1, "sine", i * .1)); return; }
   if (a.t === "onda") { const v = a.ajeno ? volumen(a.x, a.z) : .9; tono(190, 35, .45, v * .35, "sine"); ruido(800, .4, v); if (a.w === "mazo") tono(900, 1700, .25, v * .12, "triangle"); hechos.push(a); return; }
   if (a.t === "desliza") { ruido(1100, .75, .45); return; }
+  if (a.t === "fijado") { tono(1450, 1450, .08, .16, "square"); setTimeout(() => tono(1850, 1850, .16, .16, "square"), 110); return; }
   if (a.t === "canonazo") { ruido(380, .8, 1.4); tono(95, 30, .5, .35, "triangle"); hechos.push(a); return; }
   if (a.t === "tiro" && (a.w === "canon" || a.w === "metralla")) { ruido(1500, .12, (a.ajeno ? volumen(a.a[0], a.a[2]) : .7)); hechos.push(a); return; }
   if (a.t === "gancho") { ruido(3500, .25, .4); tono(300, 900, .2, .1, "sawtooth"); hechos.push(a); return; }
@@ -1315,7 +1342,7 @@ function pulsar(a) {
 }
 const capturar = () => { try { $("c").requestPointerLock()?.catch?.(() => {}); } catch {} };
 document.addEventListener("click", e => { const a = e.target.closest?.("[data-a]")?.dataset.a; if (a) pulsar(a); });
-const TECLAS = "<table>" + [["W A S D", "Moverse"], ["Mayús", "Correr"], ["Espacio", "Saltar · saltar del bus · abrir planeador"], ["Ctrl o G", "Agacharse (un toque) · corriendo: deslizarse"], ["Ratón", "Mirar"], ["Clic izquierdo", "Disparar · picar · usar curación · construir"], ["Clic derecho", "Apuntar · en construcción cambia el material"], ["1 a 5 · rueda", "Armas y objetos"], ["F", "Pico"], ["R", "Recargar"], ["E", "Recoger, abrir cofres, subir y bajar del carro"], ["En carro", "W A S D conducir · Mayús turbo · Espacio freno de mano · V mirar al frente"], ["Aviones y caza", "W acelerar · A D girar · Espacio subir · C bajar (sin soltar: vuelta de 360°) · Z X tonel · clic cañón · caza: clic derecho misil · E saltar"], ["Tanque y blindado", "El primero conduce, el segundo es artillero · clic dispara · tanque: el conductor usa el cañón y el artillero la metralleta"], ["RPG guiado", "El cohete sigue tu mira hasta que explota"], ["Paracaídas", "Llévalo en el inventario · Espacio en el aire para abrir o cortar"], ["Francotirador", "Clic derecho mira · rueda cambia el zoom · Mayús aguanta la respiración"], ["Martillos", "Clic golpea y lanza al rival · clic derecho sales volando"], ["Q", "Modo construcción"], ["Z · X · C · V", "Pared · piso · rampa · techo"], ["M", "Mapa"], ["Tab o I", "Inventario"], ["B", "Bailar"], ["T", "Vapear (accesorio)"], ["Y", "Fumar cigarro (marea la cámara)"], ["Esc", "Soltar el ratón"]].map(([k, t]) => `<tr><td><kbd>${k}</kbd></td><td>${t}</td></tr>`).join("") + "</table><p><b>Táctico:</b> 1 · 2 · 3 armas · C Q E X habilidades · F (mantener) plantar y desactivar · B tienda · Ctrl o Z agacharse · Mayús caminar sin ruido · G soltar · Tab marcador</p><p style='opacity:.8'>Si el ratón no se atrapa, arrastra con el botón izquierdo para mirar (clic sin arrastrar dispara). Las flechas también giran.</p>";
+const TECLAS = "<table>" + [["W A S D", "Moverse"], ["Mayús", "Correr"], ["Espacio", "Saltar · saltar del bus · abrir planeador"], ["Ctrl o G", "Agacharse (un toque) · corriendo: deslizarse"], ["Ratón", "Mirar"], ["Clic izquierdo", "Disparar · picar · usar curación · construir"], ["Clic derecho", "Apuntar · en construcción cambia el material"], ["1 a 5 · rueda", "Armas y objetos"], ["F", "Pico"], ["R", "Recargar"], ["E", "Recoger, abrir cofres, subir y bajar del carro"], ["En carro", "W A S D conducir · Mayús turbo · Espacio freno de mano · V mirar al frente"], ["Aviones y caza", "W acelerar · A D girar · Espacio subir · C bajar (sin soltar: vuelta de 360°) · Z X tonel · clic cañón · caza: clic derecho misil · E saltar"], ["Tanque y blindado", "El primero conduce, el segundo es artillero · clic dispara · tanque: el conductor usa el cañón y el artillero la metralleta · deja la mira sobre un vehículo para fijarlo y el obús lo persigue"], ["RPG guiado", "El cohete sigue tu mira hasta que explota"], ["Paracaídas", "Llévalo en el inventario · Espacio en el aire para abrir o cortar"], ["Francotirador", "Clic derecho mira · rueda cambia el zoom · Mayús aguanta la respiración"], ["Martillos", "Clic golpea y lanza al rival · clic derecho sales volando"], ["Q", "Modo construcción"], ["Z · X · C · V", "Pared · piso · rampa · techo"], ["M", "Mapa"], ["Tab o I", "Inventario"], ["B", "Bailar"], ["T", "Vapear (accesorio)"], ["Y", "Fumar cigarro (marea la cámara)"], ["Esc", "Soltar el ratón"]].map(([k, t]) => `<tr><td><kbd>${k}</kbd></td><td>${t}</td></tr>`).join("") + "</table><p><b>Táctico:</b> 1 · 2 · 3 armas · C Q E X habilidades · F (mantener) plantar y desactivar · B tienda · Ctrl o Z agacharse · Mayús caminar sin ruido · G soltar · Tab marcador</p><p style='opacity:.8'>Si el ratón no se atrapa, arrastra con el botón izquierdo para mirar (clic sin arrastrar dispara). Las flechas también giran.</p>";
 function tecla(k, e) {
   const p = yoDe(J);
   if (k === "m") { mapaGrande = !mapaGrande; return; }
@@ -1452,7 +1479,7 @@ function pantallas() {
   const sel = J.sel >= 0 ? J.inv[J.sel] : null;
   const cargas = sel?.k === "arma" && ARMAS[sel.t].cargas;
   $("muni").textContent = J.recarga > 0 ? "Recargando..." : !J.obra && cargas ? `⚡ ${sel.c} / ${cargas}` : !J.obra && sel?.k === "arma" && ARMAS[sel.t].mun ? `${sel.c} / ${J.mun[ARMAS[sel.t].mun]}` : "";
-  const carro = p.vivo && p.carro >= 0 ? J.W.carros[p.carro] : null; $("auto").hidden = !carro; if (carro) $("auto").innerHTML = `${CARROS[carro.tipo].n} · <b>${Math.round(Math.abs(carro.vel || 0) * 3.6)}</b> km/h${CARROS[carro.tipo].vuela ? ` · ⬆ <b>${Math.round(carro.y)}</b> m` : ""} · 🔧 ${Math.ceil(carro.hp)}${p.asiento === 0 ? `<div><i style="width:${J.nitro}%"></i></div>` : armaVehiculo(carro, p.asiento) ? ` · artillero: ${ARMAS[armaVehiculo(carro, p.asiento)].n}` : " · pasajero (puedes disparar)"}${CARROS[carro.tipo].vuela ? `<br><small>${p.asiento === 0 ? "Espacio subir · C bajar · clic cañón · " + (CARROS[carro.tipo].vuela === "avion" ? "Z X tonel · " : "") + (CARROS[carro.tipo].misiles ? "clic der. misil · " : "") : p.asiento === 1 && armaVehiculo(carro, 1) ? "clic: disparas tú · " : ""}E ${carro.y > 3 ? "SALTAR" : "bajar"}${tieneParaca(J) ? " · 🪂 listo" : " · ⚠ sin paracaídas"}</small>` : ""}`;
+  const carro = p.vivo && p.carro >= 0 ? J.W.carros[p.carro] : null; $("auto").hidden = !carro; if (carro) $("auto").innerHTML = `${CARROS[carro.tipo].n} · <b>${Math.round(Math.abs(carro.vel || 0) * 3.6)}</b> km/h${CARROS[carro.tipo].vuela ? ` · ⬆ <b>${Math.round(carro.y)}</b> m` : ""} · 🔧 ${Math.ceil(carro.hp)}${p.asiento === 0 ? `<div><i style="width:${J.nitro}%"></i></div>` : armaVehiculo(carro, p.asiento) ? ` · artillero: ${ARMAS[armaVehiculo(carro, p.asiento)].n}` : " · pasajero (puedes disparar)"}${armaVehiculo(carro, p.asiento) === "obus" ? `<br><small style="color:${J.fijando?.listo ? "#ff6a5a" : "#ffe45e"}">${J.fijando ? (J.fijando.listo ? `🎯 FIJADO: ${CARROS[J.W.carros[J.fijando.i].tipo].n} · dispara y lo persigue` : "◌ Fijando blanco...") : "Centra la mira en un vehículo para fijarlo"}</small>` : ""}${CARROS[carro.tipo].vuela ? `<br><small>${p.asiento === 0 ? "Espacio subir · C bajar · clic cañón · " + (CARROS[carro.tipo].vuela === "avion" ? "Z X tonel · " : "") + (CARROS[carro.tipo].misiles ? "clic der. misil · " : "") : p.asiento === 1 && armaVehiculo(carro, 1) ? "clic: disparas tú · " : ""}E ${carro.y > 3 ? "SALTAR" : "bajar"}${tieneParaca(J) ? " · 🪂 listo" : " · ⚠ sin paracaídas"}</small>` : ""}`;
   $("usar").hidden = !(J.uso > 0); if (J.uso > 0) $("usar").firstChild.style.width = J.uso / CURAS[sel.t].t * 100 + "%";
   const q = p.vivo && !p.aire ? interactuar(J) : null, aviso = J.renueva > 0 ? `${p.vivo ? "¡Punto para ti!" : "Te eliminaron"} · nueva ronda en ${Math.ceil(J.renueva)}` : p.vivo && P.t < 12 && !prueba && !document.pointerLockElement ? "Haz clic en el juego para controlar la cámara" : !p.vivo ? (conMedallas(J) ? "👀 Eliminado · si tu equipo lleva tu medalla 🎖️ a un camión 🚑, vuelves" : "👀 Eliminado · clic para cambiar de jugador") : J.reanima ? `🚑 Reanimando a ${J.medallas[0]?.nombre}... ${Math.round(J.reanima.t / REANIMA * 100)}% (no te muevas)` : p.aire === "bus" ? (P.t > 2 ? "ESPACIO: saltar del bus 🚌" : "Preparando el bus...") : p.aire === "cae" ? "ESPACIO: abrir planeador" : p.carro >= 0 ? "" : p.paraca ? "ESPACIO: cortar el paracaídas" : (p.libre || !p.suelo && p.vy < -9) ? (tieneParaca(J) ? "ESPACIO: abrir paracaídas 🪂" : "⚠ ¡Caes sin paracaídas!") : q?.cofre ? "E · Abrir cofre 🎁" : q?.item ? "E · Recoger " + nombreIt(q.item) : q?.camion ? `E · Reanimar a ${J.medallas[0].nombre} 🚑` : q?.carro ? "E · Subir al " + CARROS[q.carro.tipo].n.toLowerCase() + " 🚗" : conMedallas(J) && J.medallas?.length ? `🎖️ Llevas la medalla de ${J.medallas.map(m => m.nombre).join(", ")} · ve a un camión 🚑` : "";
   $("aviso").hidden = !aviso; $("aviso").textContent = aviso;
@@ -1568,7 +1595,7 @@ function ciclo(ahora) {
   const dt = Math.min(.05, (ahora - antes) / 1000); antes = ahora;
   const p = yoDe(J);
   if (p) { p.yaw += ((teclas.arrowleft ? 1 : 0) - (teclas.arrowright ? 1 : 0)) * 2.4 * dt; p.pitch = Math.max(-1.35, Math.min(1.3, p.pitch + ((teclas.arrowup ? 1 : 0) - (teclas.arrowdown ? 1 : 0)) * 1.5 * dt)); }
-  J.mira = vista?.apunte() || null; paso(J, {x: panel ? 0 : (teclas.d ? 1 : 0) - (teclas.a ? 1 : 0), z: panel ? 0 : (teclas.w ? 1 : 0) - (teclas.s ? 1 : 0), correr: !!teclas.shift, freno: !!teclas[" "] && !panel, baja: !!teclas.c && !panel, tonel: panel ? 0 : (teclas.x ? 1 : 0) - (teclas.z ? 1 : 0)}, dt);
+  J.mira = vista?.apunte() || null; fijar(J, dt); paso(J, {x: panel ? 0 : (teclas.d ? 1 : 0) - (teclas.a ? 1 : 0), z: panel ? 0 : (teclas.w ? 1 : 0) - (teclas.s ? 1 : 0), correr: !!teclas.shift, freno: !!teclas[" "] && !panel, baja: !!teclas.c && !panel, tonel: panel ? 0 : (teclas.x ? 1 : 0) - (teclas.z ? 1 : 0)}, dt);
   J.mantiene = !panel && !!(teclas.f || teclas["4"]); sonidosTac(dt);
   motor();
   accionar();
@@ -1594,7 +1621,7 @@ async function graficos() {
   const cubo = new T.BoxGeometry(1, 1, 1), esfera = new T.SphereGeometry(1, 28, 20), cono = new T.ConeGeometry(1, 1, 9), roca = new T.DodecahedronGeometry(1), cil = new T.CylinderGeometry(1, 1, 1, 14);
   const malla = (g, m, x, y, z, sx, sy, sz, padre = escena) => { const o = new T.Mesh(g, m); o.position.set(x, y, z); o.scale.set(sx, sy, sz); o.castShadow = o.receiveShadow = true; padre.add(o); return o; };
   const letrero = (txt, color = "#fff", ancho = 4) => { const c = document.createElement("canvas"); c.width = 512; c.height = 96; const g = c.getContext("2d"); g.font = "900 56px system-ui"; g.textAlign = "center"; g.lineWidth = 12; g.strokeStyle = "#000b"; g.strokeText(txt, 256, 68, 500); g.fillStyle = color; g.fillText(txt, 256, 68, 500); const s = new T.Sprite(new T.SpriteMaterial({map: new T.CanvasTexture(c), transparent: true, depthWrite: false})); s.scale.set(ancho, ancho * 96 / 512, 1); return s; };
-  let mundo = null, W = null, vZonas = new Map(), vBarreras = null, vBomba = null, vCarros = [], vCajas = new Map(), vProps = new Map(), vItems = new Map(), vCofres = new Map(), gente = new Map(), efectos = [], vProy = [], culatazo = 0, temblor = 0, reloj = 0, nave = null; const marcas = new Map(); let moto = null;
+  let mundo = null, W = null, vZonas = new Map(), vBarreras = null, vBomba = null, vCarros = [], vCajas = new Map(), vProps = new Map(), vItems = new Map(), vCofres = new Map(), gente = new Map(), efectos = [], vProy = [], culatazo = 0, temblor = 0, reloj = 0, nave = null; const marcas = new Map(); let moto = null, cuadro = null;
   function construirMundo() {
     if (mundo) escena.remove(mundo);
     mundo = new T.Group(); escena.add(mundo); W = J.W; vCajas = new Map(); vProps = new Map(); vItems = new Map(); vCofres = new Map();
@@ -1638,6 +1665,10 @@ async function graficos() {
     g.beginPath(); g.moveTo(64, 118); g.lineTo(18, 52); g.lineTo(40, 20); g.lineTo(88, 20); g.lineTo(110, 52); g.closePath(); g.fillStyle = color; g.fill(); g.lineWidth = 7; g.strokeStyle = "#fff"; g.stroke();
     g.fillStyle = "#fff"; g.beginPath(); g.arc(64, 45, 11, 0, 7); g.fill(); g.beginPath(); g.moveTo(45, 82); g.quadraticCurveTo(64, 42, 83, 82); g.closePath(); g.fill();
     const s = new T.Sprite(new T.SpriteMaterial({map: Object.assign(new T.CanvasTexture(c), {colorSpace: T.SRGBColorSpace}), toneMapped: false, transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false, fog: false})); s.scale.set(.068, .068, 1); s.renderOrder = 20; s.center.set(.5, 0); return s;
+  }
+  function recuadro() {                                        // esquinas del blanco fijado
+    const lienzos = ["#ffe45e", "#ff3a2a"].map(color => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"); for (const [ancho, tinta] of [[16, "#000a"], [9, color]]) { g.strokeStyle = tinta; g.lineWidth = ancho; for (const [x, y, a, b] of [[10, 10, 1, 1], [118, 10, -1, 1], [10, 118, 1, -1], [118, 118, -1, -1]]) { g.beginPath(); g.moveTo(x + a * 30, y); g.lineTo(x, y); g.lineTo(x, y + b * 30); g.stroke(); } } if (color === "#ff3a2a") { g.fillStyle = color; g.beginPath(); g.arc(64, 64, 7, 0, 7); g.fill(); } return Object.assign(new T.CanvasTexture(c), {colorSpace: T.SRGBColorSpace}); });
+    const s = new T.Sprite(new T.SpriteMaterial({map: lienzos[0], transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false, fog: false, toneMapped: false})); s.renderOrder = 30; s.userData.l = lienzos; return s;
   }
   function modeloArma(t, rz) { if (t === "rpg") { const g = new T.Group(); const q = (m, x, y, z, sx, sy, sz) => malla(arte.redondo(sx, sy, sz), m, x, y, z, 1, 1, 1, g); q(mat(0x4a5a34), 0, .04, .3, .17, .17, 1.15); q(mat(0x24262c), 0, -.13, .22, .08, .2, .1); q(mat(0x24262c), 0, -.12, .52, .07, .18, .08); q(mat(0x24262c), .1, .16, .34, .06, .1, .22); q(mat(0x7fe0ff, 0x1a7088), .1, .18, .47, .04, .05, .02); const c = malla(cono, mat(0xc8442a), 0, .04, 1.04, .15, .36, .15, g); c.rotation.x = Math.PI / 2; q(mat(0x6b4a2a), 0, .04, -.3, .22, .22, .14); return g; }
     if (t === "paracaidas") { const g = new T.Group(); malla(arte.redondo(.36, .42, .22), mat(0xe8701c), 0, 0, .14, 1, 1, 1, g); malla(arte.redondo(.38, .06, .24), mat(0x2a2220), 0, .08, .14, 1, 1, 1, g); malla(arte.redondo(.06, .44, .25), mat(0x2a2220), 0, 0, .14, 1, 1, 1, g); return g; }
@@ -1717,7 +1748,7 @@ async function graficos() {
           const dy = c.yaw - (v.antesYaw ?? c.yaw), ritmoGiro = Math.max(-1.3, Math.min(1.3, Math.atan2(Math.sin(dy), Math.cos(dy)) / Math.max(dt, .001) / 1.15)); v.antesYaw = c.yaw;   // en el aire se inclina hacia el lado al que gira (se ve igual en todas las pantallas)
           v.banco = (v.banco || 0) + ((c.y > .6 ? -ritmoGiro * (T9.vuela === "avion" ? .45 : .22) : 0) - (v.banco || 0)) * Math.min(1, dt * 4); v.carroceria.rotation.z = (c.y > .6 ? v.banco : 0) + (T9.vuela === "avion" ? c.rol || 0 : 0);
           const pivote = new T.Vector3(0, .85, 0); v.carroceria.position.copy(pivote).sub(pivote.clone().applyEuler(v.carroceria.rotation)); }   // gira sobre su propio centro
-        if (v.torreta) { const gente2 = ocupantes(J, i), manda = CARROS[c.tipo].tanque ? gente2.find(o => o.asiento === 0) : gente2.find(o => o.asiento === 1) || gente2.find(o => o.asiento === 0); if (manda) { v.mirando = manda.yaw - c.yaw; v.alza = Math.max(-.12, Math.min(.55, manda.pitch)); } v.torreta.rotation.y = v.mirando || 0; v.canon.rotation.x = -(v.alza || 0);
+        if (v.torreta) { const gente2 = ocupantes(J, i), manda = CARROS[c.tipo].tanque ? gente2.find(o => o.asiento === 0) : gente2.find(o => o.asiento === 1) || gente2.find(o => o.asiento === 0); if (manda) { v.mirando = manda.yaw - c.yaw; v.alza = Math.max(-.12, Math.min(.9, manda.pitch)); } v.torreta.rotation.y = v.mirando || 0; v.canon.rotation.x = -(v.alza || 0);
           if (v.metra) { const art = gente2.find(o => o.asiento === 1); v.metra.rotation.y = art ? art.yaw - c.yaw - v.torreta.rotation.y : 0; } }
         const mio = p && p.carro === i; v.fuego.visible = !!(mio && J.turbo && p.asiento === 0); if (v.fuego.visible) v.fuego.scale.setScalar(.8 + Math.random() * .5);
         v.polvo -= dt; if (v.polvo <= 0 && (mio && J.derrape && Math.abs(vf) > 5 || c.hp < CARROS[c.tipo].hp * .4)) { v.polvo = .07; const roto = c.hp < CARROS[c.tipo].hp * .4; nube({x: c.x - Math.sin(c.yaw) * (roto ? -1.6 : 1.7), y: c.y - (roto ? .5 : 1.4), z: c.z - Math.cos(c.yaw) * (roto ? -1.6 : 1.7), yaw: c.yaw + Math.PI}, roto ? 0x3a3a40 : 0xd8cfb8, .14, .35); }
@@ -1772,6 +1803,8 @@ async function graficos() {
         if (o.libre && !enCarro && !o.aire) { v.cuerpo.rotation.set(apunta ? .3 : 1.15, 0, 0); v.piernas.forEach((m, i) => { m.rotation.x = (i ? .35 : -.15) + Math.sin(reloj * 11 + i * 3) * .08; v.rodillas[i].rotation.x = .8; }); if (!apunta) v.brazos.forEach((m, i) => m.rotation.set(-.5, 0, (i ? 1 : -1) * 1.9)); }
         v.cabeza.rotation.x = exhala ? -.3 : -o.pitch * .5; v.ala.visible = o.aire === "planea"; v.ala.rotation.z = Math.sin(reloj * 2.2) * .07;
       }
+      const F = activa ? J.fijando : null, objetivoF = F && W.carros?.[F.i]; if (cuadro) cuadro.visible = !!objetivoF;
+      if (objetivoF) { if (!cuadro) { cuadro = recuadro(); escena.add(cuadro); } cuadro.visible = true; cuadro.material.map = cuadro.userData.l[F.listo ? 1 : 0]; cuadro.position.set(...centroDe(objetivoF)); cuadro.scale.setScalar(F.listo ? .13 : .13 + .09 * (1 - F.t / FIJA)); }
       for (const s of marcas.values()) s.visible = false;
       if (activa && conEquipos(P.modo)) for (const o of J.gente.values()) { if (!aliado(J, o.tk) || !o.vivo || o.partida !== P.id || o.aire === "bus") continue;
         const color = eqDe(J, o.tk) === 1 ? "#e8261c" : "#0a6cff"; let s = marcas.get(o.tk); if (!s || s.userData.color !== color) { if (s) escena.remove(s); s = marcador(color); s.userData.color = color; marcas.set(o.tk, s); escena.add(s); }
@@ -1821,7 +1854,7 @@ async function graficos() {
         cam.position.set(base[0] + atras[0] * dist, Math.max(.3, base[1] + atras[1] * dist), base[2] + atras[2] * dist); cam.lookAt(...base);
         const v = gente.get(foco.tk); if (v) v.g.visible = true;
       }
-      else if (foco.carro >= 0 && W.carros[foco.carro] && !(foco === p && J.apuntando && p.asiento > 0 && !armaVehiculo(W.carros[foco.carro], p.asiento))) { const c = W.carros[foco.carro], T9 = CARROS[c.tipo], d = direccion(foco.yaw, Math.max(-1.2, Math.min(T9.vuela ? 1.1 : T9.torreta ? .55 : .25, foco.pitch))), k = camaraLibre(W, {x: c.x, y: c.y + (T9.vuela ? 1.8 : T9.torreta ? 2.4 : .9), z: c.z, yaw: foco.yaw}, d, 0, T9.camara || 7.4); fov = 72 + Math.min(16, Math.abs(c.vel || 0) * .3);
+      else if (foco.carro >= 0 && W.carros[foco.carro] && !(foco === p && J.apuntando && p.asiento > 0 && !armaVehiculo(W.carros[foco.carro], p.asiento))) { const c = W.carros[foco.carro], T9 = CARROS[c.tipo], d = direccion(foco.yaw, Math.max(-1.2, Math.min(T9.vuela ? 1.1 : T9.torreta ? .9 : .25, foco.pitch))), k = camaraLibre(W, {x: c.x, y: c.y + (T9.vuela ? 1.8 : T9.torreta ? 2.4 : .9), z: c.z, yaw: foco.yaw}, d, 0, T9.camara || 7.4); fov = 72 + Math.min(16, Math.abs(c.vel || 0) * .3);
         cam.position.set(k.base[0] - d[0] * k.dist, Math.max(.4, k.base[1] - d[1] * k.dist + .25), k.base[2] - d[2] * k.dist); cam.lookAt(cam.position.x + d[0], cam.position.y + d[1], cam.position.z + d[2]); const v = gente.get(foco.tk); if (v) v.g.visible = !T9.cerrado; }
       else if (foco.aire === "bus") { const y = foco.yaw, pt = Math.min(.3, foco.pitch); cam.position.set(foco.x - Math.sin(y) * 24 * Math.cos(pt), 96 - Math.sin(pt) * 24, foco.z - Math.cos(y) * 24 * Math.cos(pt)); cam.lookAt(foco.x, 87, foco.z); }
       else {
@@ -2109,6 +2142,20 @@ if (prueba) {
     recibirDano(B1, 999, "m3", "fusil", true); av(.3); recibirDano(A1, 999, "m3", "fusil", true); av(1); ok("si cae toda la escuadra, termina la partida", A1.partida.fase !== "juego" && C1.partida.ganaEq === 1); }
   { let vistas = 0, total = 0, choca2 = 0, fuera = 0; for (let s = 0; s < 4; s++) for (let q = 0; q < 300; q += .25) { total++; const m = motorista(s, q); if (!m) continue; vistas++; if (Math.hypot(m.x, m.z) < 6.5) choca2++; if (Math.abs(m.x) > 9 && Math.abs(m.z) > 9) fuera++; }
     ok("el motorista pasa a veces (" + Math.round(vistas / total * 100) + "% del tiempo), por la calle y sin atravesar el redondel", vistas / total > .2 && vistas / total < .6 && !choca2 && !fuera && !motorista(3, 5) && JSON.stringify(motorista(7, 90)) === JSON.stringify(motorista(7, 90))); }
+  { const X = crearJuego("f1", () => {}, () => {}); unirse(X, "f", 1); iniciar(X); X.partida.semilla = 9; X.clave = -1; preparar(X); const W = X.W, p = yoDe(X);
+    for (const q of [...W.cajas]) if (q.x1 > -80 && q.x0 < 80 && q.z1 > 20 && q.z0 < 140) quitarCaja(W, q);
+    const tq = W.carros.find(c => c.tipo === "tanque"), blanco = W.carros.find(c => c.tipo === "deportivo"), avion = W.carros.find(c => c.tipo === "caza"); for (const c of W.carros) if (c !== tq && c !== blanco && c !== avion) c.quitado = true;
+    const montar = () => { Object.assign(tq, {x: 0, y: 0, z: 30, yaw: 0, vx: 0, vz: 0, quitado: false}); Object.assign(p, {aire: "", vivo: true, vida: 100, carro: tq.i, asiento: 0, yaw: 0, pitch: 0}); X.proy = []; X.cadencia = 0; X.fijando = null; };
+    const mirarA = c => { const o = [0, 4.5, 22], q = centroDe(c), v = [q[0] - o[0], q[1] - o[1], q[2] - o[2]], n = Math.hypot(...v); X.mira = {o, d: v.map(k => k / n)}; };
+    const correr = (s, mover2) => { for (let i = 0; i < s * 30; i++) { X.partida.t = 20; if (mover2) mover2(1 / 30); paso(X, nada, 1 / 30); fijar(X, 1 / 30); } };
+    montar(); Object.assign(blanco, {x: 0, y: 0, z: 80, yaw: Math.PI / 2, vx: 0, vz: 0, hp: 400, quitado: false}); avion.quitado = true;
+    X.mira = {o: [0, 4.5, 22], d: [.7, 0, .714]}; correr(1); ok("sin centrar la mira no fija nada", !X.fijando);
+    mirarA(blanco); correr(.2); const medio = X.fijando && !X.fijando.listo; correr(.5); ok("al dejar la mira encima fija el vehiculo", medio && X.fijando?.listo && X.fijando.i === blanco.i);
+    const huye = dt => { blanco.x += 16 * dt; blanco.vx = 16; blanco.vz = 0; }; correr(.1, dt => { huye(dt); mirarA(blanco); }); disparar(X, X.mira.o, X.mira.d, false); X.mira = {o: [0, 4.5, 22], d: [-.1, 0, .995]};
+    correr(1.6, huye); ok("el obus persigue al carro que huye y lo destruye aunque muevas la mira (x " + blanco.x.toFixed(0) + ", vida " + Math.round(blanco.hp) + ")", blanco.hp <= 0);
+    montar(); Object.assign(avion, {x: -30, y: 34, z: 100, vx: 30, vz: 0, hp: 600, quitado: false, base: [-30, 100, 0]}); const vuela = dt => { avion.x += 30 * dt; avion.vx = 30; avion.y = 34; }; correr(.8, dt => { vuela(dt); mirarA(avion); }); ok("tambien fija aeronaves en el aire", X.fijando?.listo && X.fijando.i === avion.i); disparar(X, X.mira.o, X.mira.d, false); correr(2, vuela); ok("y las alcanza (vida " + Math.round(avion.hp) + ")", avion.quitado || avion.hp <= 0);
+    montar(); Object.assign(blanco, {x: 0, y: 0, z: 80, vx: 0, hp: 400, quitado: false}); const muro = {x0: -8, x1: 8, y0: 0, y1: 9, z0: 55, z1: 56, color: 0}; W.cajas.push(muro); indexar(W, muro); mirarA(blanco); correr(1); ok("detras de una pared no se fija", !X.fijando); quitarCaja(W, muro);
+    mirarA(blanco); correr(.7); X.mira = {o: [0, 4.5, 22], d: [.95, 0, .31]}; correr(.2); ok("si apartas mucho la mira se pierde", !X.fijando); }
   document.title = "PRUEBA " + res.join(" | ");
 }
 try { vista = await graficos(); }
@@ -2174,6 +2221,7 @@ if (prueba) {
     if (ver === "moto" || ver === "motolado") { J.partida.semilla = 0; J.partida.t = MOTO.desde + 118 / MOTO.vel; const m = motorista(0, J.partida.t); const lado = ver === "motolado";
       Object.assign(yoDe(J), {x: m.x - 30, y: 0, z: m.z - 30, aire: ""}); rival.x = 500; for (let i = 0; i < 3; i++) vista?.dibujar(.001);
       vista?.retrato?.(m.x + (lado ? .2 : 2.5), lado ? 1.25 : 1.55, m.z + (lado ? 3.4 : 2.3), m.x, .95, m.z); pantallas(); $("hud").hidden = true; }
+    if (ver === "fijado") { const a = J.W.carros.find(c => c.tipo === "tanque"), b = J.W.carros.find(c => c.tipo === "blindado"); Object.assign(a, {x: 1.3, y: 0, z: -44, yaw: 0}); Object.assign(b, {x: 1.3, y: 0, z: -18, yaw: 1.2}); Object.assign(yoDe(J), {carro: a.i, asiento: 0, aire: "", yaw: 0, pitch: -.14}); sentar(yoDe(J), a); rival.x = 500; J.fijando = {i: b.i, t: 1, listo: true}; for (let i = 0; i < 12; i++) vista?.dibujar(.05); pantallas(); }
     if (ver === "caida") { Object.assign(yoDe(J), {x: -80, y: 30, z: -20, yaw: Math.PI, pitch: -.3, paraca: true}); Object.assign(rival, {x: -83, y: 31, z: -28, yaw: .8, libre: true, arma: "fusil"}); for (let i = 0; i < 12; i++) vista?.dibujar(.05); pantallas(); }
     if (ver === "desliza") { Object.assign(yoDe(J), {x: -72, y: 0, z: -34, yaw: Math.PI, pitch: -.14}); Object.assign(rival, {x: -69.8, z: -40, yaw: -1.9, arma: "fusil", agachado: true, desliza: 1}); Object.assign(yoDe(J), {agachado: true, desliza: 1}); J.obra = false; for (let i = 0; i < 12; i++) vista?.dibujar(.03); pantallas(); }
     if (ver === "bosque") { const au = J.W.carros[0]; Object.assign(yoDe(J), {x: au.x + 5, y: 0, z: au.z + 5, yaw: Math.atan2(-5, -5)}); Object.assign(rival, {x: au.x + 2.2, z: au.z + 4, yaw: .5, arma: "fusil"}); }
