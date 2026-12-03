@@ -41,6 +41,7 @@
   #velo h1{margin:4px;font-size:34px;letter-spacing:2px;color:#ffe45e;text-shadow:0 4px 0 #3a1c8a;font-style:italic}
   button{font:800 13px system-ui;border:0;border-radius:6px;padding:10px 16px;margin:3px;background:#fff;color:#171c45;cursor:pointer;box-shadow:0 3px 0 #0006}
   button.o{background:#ffe45e;font-size:18px}button:disabled{opacity:.45}
+  .equipo{border:2px solid;border-radius:10px;background:#0005;padding:8px 10px;min-width:210px}
   .jug{background:#ffffff1c;border-radius:6px;padding:4px 10px;margin:2px;display:inline-block}
   table{border-collapse:collapse;font-size:12px;text-align:left}td{padding:1px 8px}kbd{background:#fff2;border-radius:3px;padding:0 5px}
 </style>
@@ -226,8 +227,21 @@ function tormenta(semilla, t) {                                 // zona segura e
 function ruta(semilla) { const r = dado(semilla + 3), a = r() * 6.283; return {x0: -Math.cos(a) * 160, z0: -Math.sin(a) * 160, x1: Math.cos(a) * 160, z1: Math.sin(a) * 160, a: Math.atan2(Math.cos(a), Math.sin(a))}; }
 
 // ---------------------------------------------------------------- arena del 1 vs 1
-const META = 15, ESPERA = 3, SALAS = {br: "Battle Royale", d1: "1 vs 1 · Sala 1", d2: "1 vs 1 · Sala 2", d3: "1 vs 1 · Sala 3"};
-const esDuelo = sala => sala !== "br";
+const META = 15, ESPERA = 3, SALAS = {br: "Battle Royale", esc: "Escuadras", d1: "1 vs 1 · Sala 1", d2: "1 vs 1 · Sala 2", d3: "1 vs 1 · Sala 3"};
+const esDuelo = sala => /^d\d$/.test(sala);
+const modoDe = sala => esDuelo(sala) ? "duelo" : sala === "esc" ? "esc" : "br";
+const mapaDe = sala => esDuelo(sala) ? crearArena() : crearMapa(1);
+const conEquipos = modo => modo === "esc";
+const conTormenta = modo => modo === "br" || modo === "esc";
+const EQUIPOS = [{n: "Azul", i: "🔵", color: 0x2f7df0, css: "#6cb4ff"}, {n: "Rojo", i: "🔴", color: 0xe8453c, css: "#ff8a80"}];
+const eqDe = (J, tk) => J.partida.eqs?.[tk];
+const aliado = (J, tk) => conEquipos(J.partida.modo) && tk !== J.tk && eqDe(J, J.tk) !== undefined && eqDe(J, tk) === eqDe(J, J.tk);
+function repartir(gente) {                                     // quien no eligio equipo va al que tenga menos
+  const eqs = {}, n = [0, 0];
+  for (const o of gente) if (o.eq === 0 || o.eq === 1) { eqs[o.tk] = o.eq; n[o.eq]++; }
+  for (const o of gente) if (eqs[o.tk] === undefined) { const e = n[1] < n[0] ? 1 : 0; eqs[o.tk] = e; n[e]++; }
+  return eqs;
+}
 function crearArena() {
   const W = {cajas: [], props: new Map(), obras: new Map(), cofres: [], items: new Map(), adornos: [], rejilla: new Map(), arena: true, lim: 27};
   const caja = (x0, y0, z0, x1, y1, z1, color) => { const c = {x0, y0, z0, x1, y1, z1, color}; W.cajas.push(c); indexar(W, c); };
@@ -252,13 +266,13 @@ function aparecer(J) {                                          // cada ronda de
 function limpiarControles(J) { Object.assign(J, {apuntando: false, baile: false, obra: false, pieza: "pared", material: "madera", cadencia: 0, recarga: 0, uso: 0, ardor: 0, renueva: 0, mareo: 0}); J.nitro = 100; J.atropellos = {}; const p = yoDe(J); if (p) Object.assign(p, {agachado: false, suelo: false, yaw: 0, pitch: 0, golpe: 9, vape: 99, carro: -1, asiento: 0, volando: false, golpazo: "", gancho: null, cd: null}); }
 function cambiarSala(J, sala) {
   if (sala === J.sala) return;
-  J.sala = sala; J.gente.clear(); J.partida = {fase: "sala", id: 0, t: 0, semilla: 1, lista: [], ganador: null, jefe: null}; J.clave = -1; J.proy = []; J.W = esDuelo(sala) ? crearArena() : crearMapa(1);
+  J.sala = sala; J.gente.clear(); J.partida = {fase: "sala", id: 0, t: 0, semilla: 1, lista: [], ganador: null, jefe: null}; J.clave = -1; J.proy = []; J.W = mapaDe(sala);
 }
 const espectando = J => J.unido && J.partida.fase === "juego" && !(enPartida(J) && (yoDe(J).vivo || J.partida.modo === "duelo"));
-const mirables = J => J.partida.lista.map(k => J.gente.get(k)).filter(o => o && o.tk !== J.tk && o.vivo && o.partida === J.partida.id);
+const mirables = J => { const l = J.partida.lista.map(k => J.gente.get(k)).filter(o => o && o.tk !== J.tk && o.vivo && o.partida === J.partida.id), mios = l.filter(o => aliado(J, o.tk)); return mios.length ? mios : l; };
 function radar(J, p = yoDe(J)) {                              // los demas jugadores vivos, del mas cercano al mas lejano
   const P = J.partida;
-  return [...J.gente.values()].filter(o => o.tk !== J.tk && o.tk !== p.tk && o.vivo && o.partida === P.id && P.lista.includes(o.tk) && o.aire !== "bus").map(o => ({o, d: Math.hypot(o.x - p.x, o.z - p.z)})).sort((a, b) => a.d - b.d);
+  return [...J.gente.values()].filter(o => o.tk !== J.tk && o.tk !== p.tk && o.vivo && o.partida === P.id && P.lista.includes(o.tk) && o.aire !== "bus").map(o => ({o, d: Math.hypot(o.x - p.x, o.z - p.z), amigo: aliado(J, o.tk)})).sort((a, b) => a.d - b.d);
 }
 const cuantos = (J, sala, ahora) => [...J.censo].filter(([k, v]) => k !== J.tk && v.r === sala && ahora - v.t < 6000).length + (J.unido && J.sala === sala ? 1 : 0);
 
@@ -283,7 +297,7 @@ function camaraLibre(W, f, d, lado, dist, justo) {
 }
 
 // ================================================================ JUGADOR Y PARTIDA
-const nuevoJugador = (tk, nombre, color) => ({tk, nombre, color, entro: Date.now(), x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, vida: 100, escudo: 0, vivo: false, partida: -1, aire: "", agachado: false, bajas: 0, arma: "pico", rz: 0, visto: 0, golpe: 9, vape: 99, conVape: false, conCig: false, fumaCig: false, carro: -1, asiento: 0, volando: false, golpazo: "", gancho: null, cd: null});
+const nuevoJugador = (tk, nombre, color) => ({tk, nombre, color, entro: Date.now(), x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, vida: 100, escudo: 0, vivo: false, partida: -1, aire: "", agachado: false, bajas: 0, arma: "pico", rz: 0, visto: 0, golpe: 9, vape: 99, conVape: false, conCig: false, fumaCig: false, eq: -1, carro: -1, asiento: 0, volando: false, golpazo: "", gancho: null, cd: null});
 function crearJuego(tk, enviar, avisar) {
   return {tk, enviar, avisar, ronda: 0, murio: -1, pendiente: 0, sala: "br", censo: new Map(), solo: false, renueva: 0, gente: new Map(), unido: false, desde: 0, partida: {fase: "sala", id: 0, t: 0, semilla: 1, lista: [], ganador: null, jefe: null}, W: crearMapa(1), clave: -1, inv: [null, null, null, null, null], sel: -1, mats: {madera: 0, piedra: 0, metal: 0}, mun: {ligera: 0, media: 0, cartuchos: 0, pesada: 0, cohete: 0},
     obra: false, pieza: "pared", material: "madera", recarga: 0, cadencia: 0, uso: 0, proy: [], matador: null, nitro: 100, atropellos: {}, reloj: 0};
@@ -300,7 +314,8 @@ function iniciar(J) {
   if (!soyAdmin(J) || J.partida.fase !== "sala") return false;
   const duelo = esDuelo(J.sala), dentro = unidos(J).map(p => p.tk);
   if (duelo && dentro.length < 2 && !J.solo) return false;
-  J.partida = {ronda: 0, modo: duelo ? "duelo" : "br", fase: "juego", id: (J.partida.id + 1 + Math.floor(Math.random() * 9000)) % 100000, t: 0, semilla: 1 + Math.floor(Math.random() * 1e6), lista: duelo ? dentro.slice(0, 2) : dentro, ganador: null, jefe: J.tk};
+  J.partida = {ronda: 0, modo: modoDe(J.sala), fase: "juego", id: (J.partida.id + 1 + Math.floor(Math.random() * 9000)) % 100000, t: 0, semilla: 1 + Math.floor(Math.random() * 1e6), lista: duelo ? dentro.slice(0, 2) : dentro, ganador: null, jefe: J.tk};
+  if (conEquipos(J.partida.modo)) J.partida.eqs = repartir(unidos(J));
   preparar(J); return true;
 }
 function preparar(J) {                                          // al empezar una partida: mapa nuevo y todos al bus
@@ -329,6 +344,9 @@ function arbitrar(J, dt) {                                      // solo el admin
     if (P.lista.length < 2) return;
     const q = P.lista.map(k => J.gente.get(k)).filter(Boolean), lider = q.filter(p => p.partida === P.id && p.bajas >= META).sort((a, b) => b.bajas - a.bajas)[0];
     if (lider || q.length < 2) { P.fase = "fin"; P.t = 0; P.ganador = (lider || q[0])?.tk || null; }
+  } else if (P.fase === "juego" && P.t > 6 && P.modo === "esc") {
+    const vivo = k => { const p = J.gente.get(k); return p && (p.partida !== P.id || p.vivo); }, hay = [0, 1].map(e => P.lista.some(k => P.eqs[k] === e)), quedan = [0, 1].map(e => P.lista.filter(k => P.eqs[k] === e && vivo(k)).length);
+    if (hay[0] && hay[1] ? !quedan[0] || !quedan[1] : !quedan[0] && !quedan[1]) { P.fase = "fin"; P.t = 0; P.ganaEq = quedan[0] ? 0 : quedan[1] ? 1 : -1; P.ganador = null; }
   } else if (P.fase === "juego" && P.t > 6) {
     const vivos = P.lista.filter(k => { const p = J.gente.get(k); return p && (p.partida !== P.id || p.vivo); });
     if (P.lista.length > 1 ? vivos.length <= 1 : vivos.length === 0) { P.fase = "fin"; P.t = 0; P.ganador = vivos[0] || null; }
@@ -385,7 +403,7 @@ const direccion = (yaw, pitch) => [Math.sin(yaw) * Math.cos(pitch), Math.sin(pit
 function rayoGente(J, o, d, max) {
   let dist = max, quien = null, cabeza = false;
   for (const p of J.gente.values()) {
-    if (p.tk === J.tk || !p.vivo || p.partida !== J.partida.id || p.aire === "bus") continue;
+    if (p.tk === J.tk || !p.vivo || p.partida !== J.partida.id || p.aire === "bus" || aliado(J, p.tk)) continue;
     const h = p.carro >= 0 ? 1.55 : p.agachado ? 1.25 : 1.85;
     const cuerpo = rayoCaja(o, d, {x0: p.x - .45, x1: p.x + .45, y0: p.y + (p.carro >= 0 ? .55 : 0), y1: p.y + h - .42, z0: p.z - .45, z1: p.z + .45}, dist), testa = rayoCaja(o, d, {x0: p.x - .27, x1: p.x + .27, y0: p.y + h - .42, y1: p.y + h + .08, z0: p.z - .27, z1: p.z + .27}, dist);
     for (const [t, c] of [[cuerpo, false], [testa, true]]) if (t !== null && t < dist) { dist = t; quien = p; cabeza = c; }
@@ -438,7 +456,7 @@ function disparar(J, o, d, apuntando, azar = Math.random) {      // o,d: desde l
 function explotar(J, e) {
   const a = ARMAS[e.w], p = yoDe(J);
   if (!a?.radio) return;
-  if (jugando(J)) { const dx = p.x - e.x, dy = p.y + 1 - e.y, dz = p.z - e.z, d = Math.hypot(dx, dy, dz); if (d < a.radio) { recibirDano(J, Math.round(a.dano * (1 - d / a.radio * .6)), e.de, e.w); const f = (a.empuja || 7) * (1 - d / a.radio * .45), n = Math.hypot(dx, dz) || 1; if (p.vivo) empujar(J, [dx / n * f * (a.empuja ? .9 : .5), f * (a.empuja ? .85 : 1), dz / n * f * (a.empuja ? .9 : .5)]); } }
+  if (jugando(J)) { const dx = p.x - e.x, dy = p.y + 1 - e.y, dz = p.z - e.z, d = Math.hypot(dx, dy, dz); if (d < a.radio) { if (e.de === J.tk || !aliado(J, e.de)) recibirDano(J, Math.round(a.dano * (1 - d / a.radio * .6)), e.de, e.w); const f = (a.empuja || 7) * (1 - d / a.radio * .45), n = Math.hypot(dx, dz) || 1; if (p.vivo) empujar(J, [dx / n * f * (a.empuja ? .9 : .5), f * (a.empuja ? .85 : 1), dz / n * f * (a.empuja ? .9 : .5)]); } }
   if (a.empuja) { J.avisar({t: "boom", ...e}); return; }
   for (const c of J.W.carros || []) if (!c.quitado && Math.hypot(c.x - e.x, c.y + .6 - e.y, c.z - e.z) < a.radio) danarCarro(J, c.i, e.w === "cohetes" ? 320 : 200);
   for (const id of new Set([...cerca(J.W, e.x - a.radio, e.z - a.radio, e.x + a.radio, e.z + a.radio)].filter(c => (c.obra || c.prop) && Math.hypot(Math.max(c.x0 - e.x, 0, e.x - c.x1), Math.max(c.y0 - e.y, 0, e.y - c.y1), Math.max(c.z0 - e.z, 0, e.z - c.z1)) < a.radio * .8).map(c => c.obra || c.prop))) danarEstructura(J.W, id, e.w === "cohetes" ? 320 : 220);
@@ -535,7 +553,6 @@ function andar(J, m, dt) {
   else if (p.suelo && !p.volando && caida > 19) recibirDano(J, Math.round((caida - 19) * 7), null, "caida", true);
 }
 // ---------------------------------------------------------------- martillos y gancho
-const aliado = (J, tk) => false;
 const rivales = J => [...J.gente.values()].filter(o => o.tk !== J.tk && o.vivo && o.partida === J.partida.id && o.aire !== "bus" && !aliado(J, o.tk));
 function empujar(J, v) {
   const p = yoDe(J); if (!jugando(J) || p.aire || p.carro >= 0) return;
@@ -660,7 +677,7 @@ function paso(J, m, dt) {
   if (J.partida.fase === "sala") return;
   if (p && enPartida(J) && p.vivo) {
     mover(J, m, dt);
-    if (J.partida.fase === "juego" && J.partida.modo !== "duelo" && p.aire !== "bus") { const s = tormenta(J.partida.semilla, J.partida.t); if (Math.hypot(p.x - s.x, p.z - s.z) > s.r) { J.ardor = (J.ardor || 0) + dt; if (J.ardor >= 1) { J.ardor = 0; recibirDano(J, s.dano, null, "tormenta", true); } } }
+    if (J.partida.fase === "juego" && conTormenta(J.partida.modo) && p.aire !== "bus") { const s = tormenta(J.partida.semilla, J.partida.t); if (Math.hypot(p.x - s.x, p.z - s.z) > s.r) { J.ardor = (J.ardor || 0) + dt; if (J.ardor >= 1) { J.ardor = 0; recibirDano(J, s.dano, null, "tormenta", true); } } }
     if (!p.aire) for (const it of [...J.W.items.values()]) if (it.k === "mun" && Math.hypot(it.x - p.x, it.y - p.y, it.z - p.z) < 1.5) tomar(J, it.id);
     if (J.recarga > 0) { J.recarga -= dt; const s = J.inv[J.sel]; if (J.recarga <= 0 && s?.k === "arma") { const a = ARMAS[s.t], n = Math.min(a.cargador - s.c, J.mun[a.mun]); s.c += n; J.mun[a.mun] -= n; J.recarga = 0; } }
     for (const q of J.inv) { const a = ARMAS[q?.t]; if (a?.cargas && q.c < a.cargas) { q.rec = (q.rec || 0) + dt; if (q.rec >= a.rec) { q.c++; q.rec = 0; } } }
@@ -707,7 +724,7 @@ function evento(J, e, de) {
   else if (e.t === "pico") { const o = J.gente.get(e.quien); if (o) o.golpe = 0; }
   else if (e.t === "muere") { const q = J.gente.get(e.quien), k = J.gente.get(e.de), p = yoDe(J); if (q) q.vivo = false; const P = J.partida, punto = P.modo === "duelo" ? P.fase === "juego" && e.partida === P.id && P.lista.includes(J.tk) && P.lista.includes(e.quien) : e.de === J.tk; if (punto && e.quien !== J.tk && p) { p.bajas++; if (P.modo === "duelo" && !(J.renueva > 0)) J.renueva = ESPERA; J.avisar({t: "baja", q}); } J.avisar({t: "noticia", txt: k && k !== q ? `${k.nombre} eliminó a ${q?.nombre || "alguien"} ${ARMAS[e.arma]?.i || ""}` : `${q?.nombre || "Alguien"} cayó ${e.arma === "tormenta" ? "en la tormenta 🌀" : e.arma === "caida" ? "desde muy alto" : "💥"}`}); }
 }
-const CAMPOS = ["x", "y", "z", "vx", "vz", "yaw", "pitch", "vida", "escudo", "partida", "bajas", "rz", "entro", "carro", "asiento"];
+const CAMPOS = ["x", "y", "z", "vx", "vz", "yaw", "pitch", "vida", "escudo", "partida", "bajas", "rz", "entro", "carro", "asiento", "eq"];
 const estado = p => ({m: p.carro >= 0 && p.asiento === 0 && p.cd || undefined, k: p.conCig, s: p.conVape, n: p.nombre, c: p.color, v: p.vivo, a: p.aire, g: p.agachado, w: p.arma, d: CAMPOS.map(k => Math.round(p[k] * 100) / 100)});
 const resumen = P => ({...P, t: Math.round(P.t * 100) / 100});
 function recibir(J, m, ahora) {
@@ -742,7 +759,7 @@ function recibir(J, m, ahora) {
 const $ = id => document.getElementById(id);
 const prueba = location.search.includes("prueba");
 let enRed = false, vista = null, audio = null, htmlV = "", htmlB = "", htmlM = "", panel = "", ayuda = false, marcaT = 0, danoT = 0, grande = ["", 0], noticias = [], hechos = [], mapaGrande = false;
-let graficosAltos = true, calidadElegida = false, miAcc = "", miColor = 0x3da5ff; const teclas = {}; let disparando = false, gatilloNuevo = false, arrastre = null;
+let miEquipo = -1, graficosAltos = true, calidadElegida = false, miAcc = "", miColor = 0x3da5ff; const teclas = {}; let disparando = false, gatilloNuevo = false, arrastre = null;
 const COLORES = [0x3da5ff, 0xff4f6d, 0x4ee07a, 0xffd23f, 0xb07cff, 0xff8c3d, 0x35dbd0, 0xf2f2f2];
 const emitir = o => { if (enRed) WA.event.broadcast("royale", {o: J.tk, r: J.sala, ...o}).catch(console.error); };
 const J = crearJuego("x" + Math.random().toString(36).slice(2, 8), emitir, avisar);
@@ -792,7 +809,7 @@ function avisar(a) {
 function ponerAcc() { const p = yoDe(J); if (p) { p.conVape = miAcc === "vape"; p.conCig = miAcc === "cigarro"; } }
 function pulsar(a) {
   despertar();
-  if (a.startsWith("unirse:")) { J.solo = !enRed; unirse(J, miNombre, miColor, a.slice(7)); ponerAcc(); panel = ""; vista?.reiniciar(); }
+  if (a.startsWith("unirse:")) { J.solo = !enRed; unirse(J, miNombre, miColor, a.slice(7)); if (a.slice(7) !== "br") yoDe(J).eq = miEquipo; ponerAcc(); panel = ""; vista?.reiniciar(); }
   else if (a === "salir") { abandonar(J); panel = ""; if (!enRed) J.partida = {fase: "sala", id: J.partida.id, t: 0, semilla: 1, lista: [], ganador: null, jefe: null}; }
   else if (a === "iniciar") iniciar(J);
   else if (a === "vape" || a === "cigarro") { miAcc = miAcc === a ? "" : a; ponerAcc(); }
@@ -803,6 +820,7 @@ function pulsar(a) {
   else if (a.startsWith("ver:")) cambiarVisto(+a.slice(4));
   else if (a === "vista") ojo.modo = (ojo.modo + 1) % VISTAS.length;
   else if (a === "limpio") ojo.limpio = !ojo.limpio;
+  else if (a.startsWith("eq:")) { const p = yoDe(J); if (p && J.partida.fase === "sala") p.eq = miEquipo = +a.slice(3); }
   else if (a.startsWith("color:")) { miColor = +a.slice(6); if (yoDe(J)) yoDe(J).color = miColor; }
   else if (a.startsWith("tirar:")) { const i = +a.slice(6), s = J.inv[i], p = yoDe(J); if (s) { soltar(J, s, p.x + Math.sin(p.yaw) * 1.6, p.y, p.z + Math.cos(p.yaw) * 1.6); J.inv[i] = null; if (J.sel === i) seleccionar(J, -1); } }
 }
@@ -858,27 +876,35 @@ function accionar() {                                           // gatillo mante
 // ---------------------------------------------------------------- pantallas
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const nombreIt = it => it.k === "mun" ? `Munición ${it.t} x${it.n}` : it.k === "cur" ? `${CURAS[it.t].n}${it.n > 1 ? " x" + it.n : ""}` : `${ARMAS[it.t].n} (${RAREZA[it.r][0]})`;
+function vistaEquipos(lista, ficha, b, p) {                      // dos columnas: cada quien elige o se cambia
+  return `<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">${[0, 1].map(e => { const q = lista.filter(o => o.eq === e), E = EQUIPOS[e]; return `<div class="equipo" style="border-color:${E.css}"><b style="color:${E.css};font-size:17px">${E.i} EQUIPO ${E.n.toUpperCase()} · ${q.length}</b><br>${q.map(o => ficha(o, E.css)).join("<br>") || "<i style='opacity:.6'>vacío</i>"}<br>${p.eq === e ? "<span style='opacity:.8'>✔ Estás aquí</span>" : b("eq:" + e, p.eq < 0 ? "Unirme" : "Pasarme aquí", "o")}</div>`; }).join("")}</div>${lista.some(o => o.eq < 0) ? `<p style="margin:3px;opacity:.85">Sin equipo: ${lista.filter(o => o.eq < 0).map(o => esc(o.nombre)).join(", ")} (al iniciar van al equipo con menos)</p>` : ""}`;
+}
 function pantallas() {
   const P = J.partida, p = yoDe(J), b = (a, t, c = "", off = false) => `<button class="${c}" data-a="${a}" ${off ? "disabled" : ""}>${t}</button>`;
   let v = "";
   const lista = unidos(J), jefe = administrador(J);
   const duelo = esDuelo(J.sala), n = k => cuantos(J, k, Date.now());
-  if (!J.unido) v = `<h1>UGP ROYALE</h1><p>Elige cómo quieres jugar.</p>${b("unirse:br", `🪂 BATTLE ROYALE · ${n("br")} dentro`, "o")}<p style="margin:4px">Salta del bus, busca armas, construye y sé el último en pie.</p><p style="margin:10px 0 2px;font-size:18px">⚔️ <b>1 VS 1</b> · gana quien llegue a ${META} eliminaciones</p><div>${["d1", "d2", "d3"].map((k, i) => b("unirse:" + k, `Sala ${i + 1} · ${n(k)}/2${n(k) >= 2 ? " 👀 mirar" : ""}`)).join("")}</div><p>${enRed ? "🟢 Conectado: multijugador" : "Sin conexión con WorkAdventure: solo puedes practicar"}</p><div>${b("ayuda", ayuda ? "Ocultar controles" : "🎮 Ver controles")}${b("completa", "⛶ Pantalla completa")}${b("calidad", graficosAltos ? "✨ Gráficos: altos" : "⚡ Gráficos: bajos")}</div>${ayuda ? TECLAS : ""}`;
+  if (!J.unido) v = `<h1>UGP ROYALE</h1><p>Elige cómo quieres jugar.</p><div>${b("unirse:br", `🪂 BATTLE ROYALE · ${n("br")} dentro`, "o")}${b("unirse:esc", `👥 ESCUADRAS · ${n("esc")} dentro`, "o")}</div><p style="margin:4px">Salta del bus, busca armas y construye: solo contra todos, o equipo contra equipo.</p><p style="margin:10px 0 2px;font-size:18px">⚔️ <b>1 VS 1</b> · gana quien llegue a ${META} eliminaciones</p><div>${["d1", "d2", "d3"].map((k, i) => b("unirse:" + k, `Sala ${i + 1} · ${n(k)}/2${n(k) >= 2 ? " 👀 mirar" : ""}`)).join("")}</div><p>${enRed ? "🟢 Conectado: multijugador" : "Sin conexión con WorkAdventure: solo puedes practicar"}</p><div>${b("ayuda", ayuda ? "Ocultar controles" : "🎮 Ver controles")}${b("completa", "⛶ Pantalla completa")}${b("calidad", graficosAltos ? "✨ Gráficos: altos" : "⚡ Gráficos: bajos")}</div>${ayuda ? TECLAS : ""}`;
   else if (P.fase === "sala") {
     const listo = Date.now() - p.entro > 3000 || !enRed;
-    v = `<h1>${duelo ? "⚔️ " + SALAS[J.sala].toUpperCase() : "SALA DE ESPERA"}</h1>${duelo ? `<p>Gana quien llegue primero a <b>${META} eliminaciones</b></p>` : ""}<p style="font-size:22px">👥 <b>${lista.length}</b> jugador(es) dentro</p><div>${lista.map(q => `<span class="jug" style="border-left:6px solid #${q.color.toString(16).padStart(6, "0")}">${q.tk === jefe ? "👑 " : ""}${esc(q.nombre)}${q.tk === J.tk ? " (tú)" : ""}</span>`).join("")}</div>`;
-    v += `<div>${COLORES.map(c => `<button data-a="color:${c}" style="background:#${c.toString(16).padStart(6, "0")};width:28px;height:28px;padding:0;${c === p.color ? "outline:3px solid #fff" : ""}"></button>`).join("")}</div>`;
+    v = `<h1>${duelo ? "⚔️ " + SALAS[J.sala].toUpperCase() : "SALA DE ESPERA"}</h1>${duelo ? `<p>Gana quien llegue primero a <b>${META} eliminaciones</b></p>` : ""}<p style="font-size:22px">👥 <b>${lista.length}</b> jugador(es) dentro</p>`;
+    const ficha = (q, color) => `<span class="jug" style="border-left:6px solid ${color}">${q.tk === jefe ? "👑 " : ""}${esc(q.nombre)}${q.tk === J.tk ? " (tú)" : ""}</span>`;
+    const equipos = conEquipos(modoDe(J.sala));
+    v += equipos ? vistaEquipos(lista, ficha, b, p) : `<div>${lista.map(q => ficha(q, "#" + q.color.toString(16).padStart(6, "0"))).join("")}</div>`;
+    if (!equipos) v += `<div>${COLORES.map(c => `<button data-a="color:${c}" style="background:#${c.toString(16).padStart(6, "0")};width:28px;height:28px;padding:0;${c === p.color ? "outline:3px solid #fff" : ""}"></button>`).join("")}</div>`;
     v += `<div>${b("vape", p.conVape ? "💨 Vape: puesto" : "💨 Ponerme el vape", p.conVape ? "o" : "")}${b("cigarro", p.conCig ? "🚬 Cigarro: puesto" : "🚬 Ponerme un cigarro", p.conCig ? "o" : "")}<br><span style="opacity:.8">En la partida: T vapea · Y fuma (y te marea)</span></div>`;
     v += soyAdmin(J) ? `<p>Eres el <b>administrador</b> 👑 (entraste primero)</p>${b("iniciar", !listo ? "Buscando jugadores..." : duelo && lista.length < 2 && !J.solo ? "Esperando rival..." : "INICIAR PARTIDA", "o", !listo || duelo && lista.length < 2 && !J.solo)}${lista.length < 2 ? `<p>${duelo && !J.solo ? "Hace falta un rival en esta sala." : "Con una sola persona es modo práctica."}</p>` : ""}` : `<p>⏳ Esperando a que <b>${esc(J.gente.get(jefe)?.nombre || "el administrador")}</b> 👑 inicie la partida...</p>`;
     v += `<div>${b("ayuda", ayuda ? "Ocultar controles" : "🎮 Ver controles")}${b("completa", "⛶ Pantalla completa")}${b("calidad", graficosAltos ? "✨ Gráficos: altos" : "⚡ Gráficos: bajos")}${b("salir", "Salir")}</div>${ayuda ? TECLAS : ""}`;
-  } else if (P.fase === "fin" && P.modo === "duelo") { v = `<h1>${P.ganador === J.tk ? "🏆 ¡GANASTE EL DUELO! 🏆" : "FIN DEL DUELO"}</h1><p style="font-size:24px">${P.lista.map(k => J.gente.get(k)).filter(Boolean).map(q => `${esc(q.nombre)} <b>${q.bajas}</b>`).join(" — ")}</p><p>Volviendo a la sala...</p>${b("salir", "Cambiar de modo")}`; }
+  } else if (P.fase === "fin" && conEquipos(P.modo)) { const g = EQUIPOS[P.ganaEq], mio = eqDe(J, J.tk); v = `<h1>${g ? (mio === P.ganaEq ? "🏆 ¡GANÓ TU EQUIPO! 🏆" : "GANÓ EL EQUIPO " + g.n.toUpperCase()) : "FIN DE LA PARTIDA"}</h1>${[0, 1].map(e => `<p style="color:${EQUIPOS[e].css};font-size:18px">${EQUIPOS[e].i} <b>${EQUIPOS[e].n}</b>: ${P.lista.filter(k => P.eqs[k] === e).map(k => J.gente.get(k)).filter(Boolean).map(q => `${esc(q.nombre)} (${q.bajas})`).join(", ") || "nadie"}</p>`).join("")}<p>Volviendo a la sala...</p>${b("salir", "Cambiar de modo")}`; }
+  else if (P.fase === "fin" && P.modo === "duelo") { v = `<h1>${P.ganador === J.tk ? "🏆 ¡GANASTE EL DUELO! 🏆" : "FIN DEL DUELO"}</h1><p style="font-size:24px">${P.lista.map(k => J.gente.get(k)).filter(Boolean).map(q => `${esc(q.nombre)} <b>${q.bajas}</b>`).join(" — ")}</p><p>Volviendo a la sala...</p>${b("salir", "Cambiar de modo")}`; }
   else if (P.fase === "fin") { const g = J.gente.get(P.ganador); v = `<h1>${P.ganador === J.tk ? "🏆 ¡ÚLTIMO EN PIE! 🏆" : "FIN DE LA PARTIDA"}</h1><p style="font-size:22px">${g ? "Ganó <b>" + esc(g.nombre) + "</b>" : "Sin ganador"}</p><p>Tus eliminaciones: <b>${p.bajas}</b></p><p>Volviendo a la sala...</p>${b("salir", "Cambiar de modo")}`; }
   else if (panel === "inv" && jugando(J)) v = `<h1>INVENTARIO</h1>${J.inv.map((s, i) => `<div class="jug" style="min-width:250px">${i + 1}. ${s ? `<b style="color:${s.k === "arma" ? RAREZA[s.r][1] : "#fff"}">${esc(nombreIt(s))}</b> ${b("tirar:" + i, "Soltar")}` : "vacío"}</div>`).join("<br>")}<p>${Object.entries(J.mun).map(([k, n]) => k + ": " + n).join(" · ")}</p><div>${b("seguir", "Volver", "o")}${b("salir", "Abandonar partida")}</div>${TECLAS}`;
   $("velo").hidden = !v; if (v !== htmlV) $("velo").innerHTML = htmlV = v;
   if (v && !panel && document.pointerLockElement) document.exitPointerLock();
   const dentro = J.unido && P.fase === "juego";
   $("hud").hidden = !dentro; if (!dentro) { $("tormenta").hidden = true; $("grande").textContent = ""; return; }
-  const enDuelo = P.modo === "duelo", s = enDuelo ? {x: 0, z: 0, r: 1e4} : tormenta(P.semilla, P.t), vivos = P.lista.filter(k => J.gente.get(k)?.vivo).length;
+  const enDuelo = P.modo === "duelo", s = !conTormenta(P.modo) ? {x: 0, z: 0, r: 1e4} : tormenta(P.semilla, P.t), vivos = P.lista.filter(k => J.gente.get(k)?.vivo).length;
+  const porEquipo = P.modo === "esc" ? [0, 1].map(e => `<span style="color:${EQUIPOS[e].css}">${EQUIPOS[e].i} ${P.lista.filter(k => P.eqs[k] === e && J.gente.get(k)?.vivo).length}</span>`).join(" vs ") + (eqDe(J, J.tk) !== undefined ? ` · eres ${EQUIPOS[eqDe(J, J.tk)].n}` : "") + "<br>" : "";
   const reloj = n => Math.floor(n / 60) + ":" + String(Math.floor(n % 60)).padStart(2, "0");
   const mirando = espectando(J), visto = mirando ? objetivo() : null;
   $("hud").className = mirando ? "espectando" + (ojo.limpio ? " limpio" : "") : ""; $("espec").hidden = !mirando;
@@ -886,14 +912,14 @@ function pantallas() {
     $("viendo").textContent = visto ? `👀 Viendo a ${visto.nombre} · ❤️ ${Math.ceil(visto.vida)} 🛡️ ${Math.ceil(visto.escudo)} · ${ARMAS[visto.arma]?.n || CURAS[visto.arma]?.n || ""}` : "👀 Esperando jugadores...";
     $("bvista").textContent = "🎥 " + VISTAS[ojo.modo] + " (V)"; $("blimpio").textContent = ojo.limpio ? "👁 Mostrar (H)" : "🙈 Vista limpia (H)";
     $("tormenta").hidden = true;
-    $("arriba").innerHTML = enDuelo ? `⚔️ 1 VS 1 · ${P.lista.map(k => J.gente.get(k)).filter(Boolean).map(q => `${esc(q.nombre)} ${q.bajas}`).join(" — ")}` : `👥 ${vivos} vivos<br>🌀 ${s.cerrando ? "La tormenta se cierra" : "Tormenta en"} ${reloj(s.queda)}`;
+    $("arriba").innerHTML = enDuelo ? `⚔️ 1 VS 1 · ${P.lista.map(k => J.gente.get(k)).filter(Boolean).map(q => `${esc(q.nombre)} ${q.bajas}`).join(" — ")}` : `${porEquipo}👥 ${vivos} vivos<br>🌀 ${s.cerrando ? "La tormenta se cierra" : "Tormenta en"} ${reloj(s.queda)}`;
     $("noticias").innerHTML = noticias.filter(n => Date.now() - n[1] < 5000).map(n => esc(n[0])).join("<br>");
     $("grande").textContent = !ojo.limpio && Date.now() < grande[1] ? grande[0] : "";
     minimapa(s, visto || p); return;
   }
   const rival = enDuelo ? J.gente.get(P.lista.find(k => k !== J.tk)) : null;
-  $("arriba").innerHTML = enDuelo ? `⚔️ 1 VS 1 · a ${META}<br><span style="font-size:20px">Tú ${p.bajas} — ${rival?.bajas || 0} ${esc(rival?.nombre || "(práctica)")}</span>` : `👥 ${vivos} vivos &nbsp; 💀 ${p.bajas}<br>🌀 ${s.cerrando ? "La tormenta se cierra" : "Tormenta en"} ${reloj(s.queda)}<br>${Math.hypot(p.x - s.x, p.z - s.z) > s.r ? '<span style="color:#e6a0ff">⚠ ¡Estás en la tormenta!</span>' : ""}`;
-  const otros = p.vivo ? radar(J) : [];
+  $("arriba").innerHTML = enDuelo ? `⚔️ 1 VS 1 · a ${META}<br><span style="font-size:20px">Tú ${p.bajas} — ${rival?.bajas || 0} ${esc(rival?.nombre || "(práctica)")}</span>` : `${porEquipo}👥 ${vivos} vivos &nbsp; 💀 ${p.bajas}<br>🌀 ${s.cerrando ? "La tormenta se cierra" : "Tormenta en"} ${reloj(s.queda)}<br>${Math.hypot(p.x - s.x, p.z - s.z) > s.r ? '<span style="color:#e6a0ff">⚠ ¡Estás en la tormenta!</span>' : ""}`;
+  const otros = p.vivo ? radar(J).filter(q => !q.amigo) : [];
   if (otros.length) $("arriba").innerHTML += `<br><span style="color:#ff8a8a">📡 Más cercano: ${esc(otros[0].o.nombre)} a ${Math.round(otros[0].d)} m</span>`;
   $("noticias").innerHTML = noticias.filter(n => Date.now() - n[1] < 6000).map(n => esc(n[0])).join("<br>");
   $("tormenta").hidden = !(p.aire !== "bus" && Math.hypot(p.x - s.x, p.z - s.z) > s.r);
@@ -925,10 +951,10 @@ function minimapa(s, centro) {
   const ahora = performance.now(), giro = ahora / 450;           // barrido del radar y puntos rojos
   g.fillStyle = "#9dffb055"; g.beginPath(); g.moveTo(X(p.x), X(p.z)); g.arc(X(p.x), X(p.z), 150, giro, giro + .55); g.closePath(); g.fill();
   const tam = mapaGrande ? .7 : 1.6;
-  for (const {o, d} of radar(J, p)) {
+  for (const {o, d, amigo} of radar(J, p)) {
     const x = X(o.x), z = X(o.z), onda = (ahora / 900) % 1;
-    g.strokeStyle = `rgba(255,60,60,${1 - onda})`; g.lineWidth = 3; g.beginPath(); g.arc(x, z, (9 + onda * 22) * tam, 0, 7); g.stroke();
-    g.save(); g.translate(x, z); g.rotate(-o.yaw); g.fillStyle = "#ff2d2d"; g.strokeStyle = "#fff"; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 15 * tam); g.lineTo(9 * tam, -8 * tam); g.lineTo(-9 * tam, -8 * tam); g.closePath(); g.stroke(); g.fill(); g.restore();
+    g.strokeStyle = amigo ? `rgba(80,190,255,${1 - onda})` : `rgba(255,60,60,${1 - onda})`; g.lineWidth = 3; g.beginPath(); g.arc(x, z, (9 + onda * 22) * tam, 0, 7); g.stroke();
+    g.save(); g.translate(x, z); g.rotate(-o.yaw); g.fillStyle = amigo ? "#2f9dff" : "#ff2d2d"; g.strokeStyle = "#fff"; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 15 * tam); g.lineTo(9 * tam, -8 * tam); g.lineTo(-9 * tam, -8 * tam); g.closePath(); g.stroke(); g.fill(); g.restore();
     const alto = o.y - p.y > 2.5 ? " ▲" : p.y - o.y > 2.5 ? " ▼" : "";
     g.font = "bold " + (mapaGrande ? 15 : 32) + "px system-ui"; g.fillStyle = "#fff"; g.strokeStyle = "#000"; g.lineWidth = 4;
     const txt = (mapaGrande ? o.nombre + " " : "") + Math.round(d) + "m" + alto; g.strokeText(txt, x, z + 36 * tam); g.fillText(txt, x, z + 36 * tam);
@@ -1001,19 +1027,21 @@ async function graficos() {
     else if (t === "gancho") { q(mat(0x30343c), 0, 0, .18, .14, .18, .4); q(mat(0xff8a1c), 0, .12, .12, .1, .08, .26); q(mat(0x30343c), 0, -.17, .06, .09, .2, .11); malla(cil, mat(0xc8ccd4), 0, .01, .5, .035, .28, .035, g).rotation.x = Math.PI / 2; for (const a of [0, 2.1, 4.2]) { const m = malla(cono, mat(0xe8ecf2), Math.cos(a) * .08, .01 + Math.sin(a) * .08, .68, .03, .18, .03, g); m.rotation.x = Math.PI / 2; } }
     else if (CURAS[t]) { const col = {vendas: 0xf2eee4, botiquin: 0xd6322e, mini: 0x4fc3ff, pocion: 0x2a7fe0, refresco: 0x9a5cf0}[t]; if (t === "vendas" || t === "botiquin") { q(mat(col), 0, 0, .12, .34, .24, .22); q(mat(t === "botiquin" ? 0xffffff : 0xd6322e), 0, 0, .235, .18, .05, .02); q(mat(t === "botiquin" ? 0xffffff : 0xd6322e), 0, 0, .235, .05, .18, .02); } else { malla(esfera, mat(col, 0x102030), 0, -.02, .12, .15, .17, .15, g); malla(cil, mat(0xdddddd), 0, .19, .12, .06, .12, .06, g); } }
     return g; }
+  const aspecto = o => { const e = conEquipos(J.partida.modo) && J.partida.fase !== "sala" ? eqDe(J, o.tk) : undefined; return e === undefined ? {color: o.color, letra: "#fff", clave: o.color + o.nombre} : {color: EQUIPOS[e].color, letra: EQUIPOS[e].css, clave: e + ":" + o.nombre}; };
   function personaje(p) {
+    const ap = aspecto(p);
     const g = new T.Group(); escena.add(g); const cuerpo = new T.Group(); g.add(cuerpo);
-    const bota = mat(0x1a1612), modelo = arte.cuerpo(p.color), {cabeza, piernas, rodillas, brazos, codos} = modelo; cuerpo.add(modelo.raiz);
+    const bota = mat(0x1a1612), modelo = arte.cuerpo(ap.color), {cabeza, piernas, rodillas, brazos, codos} = modelo; cuerpo.add(modelo.raiz);
     const mano = new T.Group(); mano.position.set(.36, 1.18, .22); cuerpo.add(mano);
-    const ala = arte.planeador(p.color); ala.position.y = 3.05; g.add(ala);
+    const ala = arte.planeador(ap.color); ala.position.y = 3.05; g.add(ala);
     const aparato = () => { const v = new T.Group(); malla(cubo, mat(0x2b2f3a), 0, 0, 0, .09, .22, .07, v); malla(cubo, mat(0x8a5cff, 0x30107a), 0, -.02, .038, .05, .09, .012, v); malla(cil, mat(0xc8ccd4), 0, .14, 0, .025, .07, .025, v); malla(cubo, mat(0x40e0ff, 0x1090b0), 0, -.12, 0, .095, .025, .075, v); return v; };
     const colgado = aparato(); colgado.position.set(.12, 1.18, .21); cuerpo.add(colgado);
     const vapeMano = aparato(); vapeMano.position.set(-.1, 1.56, .3); vapeMano.rotation.set(-.9, 0, -.35); cuerpo.add(vapeMano);
     const pitillo = () => { const v = new T.Group(); const parte = (m, z, r, l) => { malla(cil, m, 0, 0, z, r, l, r, v).rotation.x = Math.PI / 2; }; parte(mat(0xd98a35), .03, .022, .06); parte(mat(0xf7f5ee), .13, .02, .14); parte(mat(0xff5a1a, 0xc02800), .212, .021, .025); return v; };
     const cigBoca = pitillo(); cigBoca.position.set(.06, 1.585, .18); cigBoca.rotation.y = .3; cuerpo.add(cigBoca);
     const cigMano = pitillo(); cigMano.position.set(-.04, 1.57, .2); cigMano.rotation.y = -.15; cuerpo.add(cigMano);
-    const nombre = letrero(p.nombre, "#fff", 2.4); nombre.position.y = 2.35; if (p.tk !== J.tk) g.add(nombre);
-    return {g, cuerpo, cabeza, piernas, rodillas, brazos, codos, mano, ala, colgado, vapeMano, cigBoca, cigMano, hilo: 0, humo: 0, arma: "", fase: 0, px: p.x, pz: p.z, clave: p.color + p.nombre};
+    const nombre = letrero(p.nombre, ap.letra, 2.4); nombre.position.y = 2.35; if (p.tk !== J.tk) g.add(nombre);
+    return {g, cuerpo, cabeza, piernas, rodillas, brazos, codos, mano, ala, colgado, vapeMano, cigBoca, cigMano, hilo: 0, humo: 0, arma: "", fase: 0, px: p.x, pz: p.z, clave: ap.clave};
   }
   const chispa = (x, y, z, color, n = 6, v = 5) => { for (let i = 0; i < n; i++) { const m = malla(cubo, mat(color, color), x, y, z, .1, .1, .1); m.castShadow = false; efectos.push({m, t: .45 + Math.random() * .3, v: [(Math.random() - .5) * v, Math.random() * v, (Math.random() - .5) * v]}); } };
   const trazo = (a, b) => { const m = new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(...a), new T.Vector3(...b)]), new T.LineBasicMaterial({color: 0xffe9a0, transparent: true})); escena.add(m); efectos.push({m, t: .09, linea: true}); };
@@ -1050,7 +1078,7 @@ async function graficos() {
       });
       if (nave) { nave.rotation.y += dt * .4; nave.position.y = 14 + Math.sin(reloj) * .8; }
       const visibles = activa ? [...J.gente.values()].filter(o => o.partida === P.id && o.vivo && o.aire !== "bus") : [];
-      for (const [k, v] of gente) if (!visibles.some(o => o.tk === k && v.clave === o.color + o.nombre)) { const o = J.gente.get(k); if (!o || !o.vivo) chispa(v.g.position.x, v.g.position.y + 1, v.g.position.z, 0x7fe0ff, 24, 7); escena.remove(v.g); gente.delete(k); }
+      for (const [k, v] of gente) if (!visibles.some(o => o.tk === k && v.clave === aspecto(o).clave)) { const o = J.gente.get(k); if (!o || !o.vivo) chispa(v.g.position.x, v.g.position.y + 1, v.g.position.z, 0x7fe0ff, 24, 7); escena.remove(v.g); gente.delete(k); }
       for (const o of visibles) {
         let v = gente.get(o.tk); if (!v) { v = personaje(o); gente.set(o.tk, v); }
         v.g.visible = true;
@@ -1078,7 +1106,7 @@ async function graficos() {
           else { const d = Math.atan2(Math.sin(o.yaw - c.yaw), Math.cos(o.yaw - c.yaw)); v.cuerpo.rotation.y = d; } } }
         v.cabeza.rotation.x = exhala ? -.3 : -o.pitch * .5; v.ala.visible = o.aire === "planea"; v.ala.rotation.z = Math.sin(reloj * 2.2) * .07;
       }
-      const br = activa && P.modo !== "duelo", q = br ? ruta(P.semilla) : null; bus.visible = br && P.t < VUELO; if (bus.visible) { const k = P.t / VUELO; bus.position.set(q.x0 + (q.x1 - q.x0) * k, 87, q.z0 + (q.z1 - q.z0) * k); bus.rotation.y = q.a; }
+      const br = activa && conTormenta(P.modo), q = br ? ruta(P.semilla) : null; bus.visible = br && P.t < VUELO; if (bus.visible) { const k = P.t / VUELO; bus.position.set(q.x0 + (q.x1 - q.x0) * k, 87, q.z0 + (q.z1 - q.z0) * k); bus.rotation.y = q.a; }
       const s = br ? tormenta(P.semilla, P.t) : null; muro.visible = !!s; if (s) { muro.position.x = s.x; muro.position.z = s.z; muro.scale.set(Math.max(.5, s.r), 1, Math.max(.5, s.r)); muro.material.opacity = (s.r > 180 ? .1 : .26) + .04 * Math.sin(reloj * 2); }
       while (vProy.length < J.proy.length) { const g = new T.Group(); escena.add(g); vProy.push(g); }
       vProy.forEach((g, i) => { const b = J.proy[i]; g.visible = !!b; if (!b) return; if (g.userData.w !== b.w) { g.clear(); g.userData.w = b.w; if (b.w === "cohetes") { const c = malla(cil, mat(0xd6dce0), 0, 0, 0, .14, .8, .14, g); c.rotation.x = Math.PI / 2; malla(cono, mat(0xd6322e), 0, 0, .55, .15, .3, .15, g).rotation.x = Math.PI / 2; } else malla(esfera, mat(b.w === "impulso" ? 0x7fe0ff : 0x4a7a3a, b.w === "impulso" ? 0x1880b0 : 0), 0, 0, 0, .18, .2, .18, g); } g.position.set(b.x, b.y, b.z); if (b.w === "cohetes") { g.lookAt(b.x + b.vx, b.y + b.vy, b.z + b.vz); chispa(b.x, b.y, b.z, 0xffa030, 1, 1.5); } else g.rotation.x += dt * 12; });
@@ -1251,6 +1279,21 @@ if (prueba) {
     avanza(2.5, {x: 0, z: 1}); avanza(.5); const ka = A.W.carros[0], kb = B.W.carros[0]; ok("el pasajero viaja con el carro (" + Math.round(ka.z - 100) + " m, diferencia " + Math.abs(ka.z - kb.z).toFixed(1) + ")", ka.z > 112 && Math.abs(ka.z - kb.z) < 3 && Math.hypot(yoDe(B).x - kb.x, yoDe(B).z - kb.z) < 1.5);
     avanza(3, {x: 0, z: -1}); avanza(1.5); usar(A); red(); avanza(.5); ok("el carro queda aparcado igual en ambos", yoDe(A).carro === -1 && Math.abs(A.W.carros[0].z - B.W.carros[0].z) < .6);
   }
+  { const cola3 = {e1: [], e2: [], e3: []}, hacer = tk => crearJuego(tk, m => { for (const k in cola3) if (k !== tk) cola3[k].push(JSON.parse(JSON.stringify({o: tk, r: "esc", ...m}))); }, () => {});
+    const L = ["e1", "e2", "e3"].map(hacer), [U, D, T3] = L;
+    L.forEach((X, i) => { unirse(X, "j" + i, i, "esc"); yoDe(X).entro = 1000 + i; });
+    const red3 = () => { for (const X of L) for (const Y of L) if (X !== Y && X.unido) recibir(Y, JSON.parse(JSON.stringify({o: X.tk, r: "esc", j: estado(yoDe(X)), s: soyAdmin(X) ? resumen(X.partida) : undefined})), 1); for (const X of L) while (cola3[X.tk].length) recibir(X, cola3[X.tk].shift(), 1); };
+    const av = s => { for (let i = 0; i < s * 30; i++) { for (const X of L) paso(X, nada, 1 / 30); if (i % 3 === 0) red3(); } red3(); };
+    red3(); yoDe(U).eq = 0; yoDe(D).eq = 0; yoDe(T3).eq = 1; red3(); yoDe(D).eq = 1; yoDe(D).eq = 0; red3(); ok("cada quien elige equipo y se puede cambiar (2 vs 1)", iniciar(U) && (av(.4), true) && D.partida.eqs.e1 === 0 && D.partida.eqs.e2 === 0 && D.partida.eqs.e3 === 1);
+    for (const X of L) { X.partida.t = 40; Object.assign(yoDe(X), {aire: "", y: 0, suelo: true}); for (const q of [...X.W.cajas]) if (q.x1 > -30 && q.x0 < 30 && q.z1 > 90 && q.z0 < 140) quitarCaja(X.W, q); for (const c of X.W.carros) c.quitado = true; }
+    Object.assign(yoDe(U), {x: 0, z: 100, yaw: 0}); Object.assign(yoDe(D), {x: 0, z: 108}); Object.assign(yoDe(T3), {x: 0, z: 120}); av(.8);
+    U.inv[0] = {k: "arma", t: "fusil", r: 0, n: 1, c: 30}; seleccionar(U, 0); U.cadencia = 0; disparar(U, [0, 1.1, 100], [0, 0, 1], true, () => .5); red3(); ok("sin fuego amigo: la bala pasa al compañero y pega al rival", yoDe(D).vida === 100 && yoDe(T3).vida < 100);
+    ok("el radar distingue amigos", radar(U).filter(q => q.amigo).length === 1 && radar(U).filter(q => !q.amigo).length === 1);
+    recibirDano(U, 999, "e3", "fusil"); av(1); ok("al caer sigue la partida y miras a tu compañero", U.partida.fase === "juego" && espectando(U) && mirables(U).length === 1 && mirables(U)[0].tk === "e2");
+    recibirDano(T3, 999, "e2", "fusil"); av(1); ok("gana el equipo azul", U.partida.fase === "fin" && T3.partida.ganaEq === 0);
+    av(13); iniciar(U); av(.5); ok("equipos se conservan en la revancha", U.partida.eqs.e3 === 1 && U.partida.fase === "juego");
+    for (const X of L) abandonar(X); for (const k in cola3) cola3[k].length = 0;
+    const S = crearJuego("so", () => {}, () => {}); unirse(S, "s", 1, "esc"); yoDe(S).entro = 1; yoDe(S).eq = 1; const S2 = nuevoJugador("s2", "x", 2); S2.eq = 1; S.gente.set("s2", S2); ok("se puede iniciar con un equipo vacío", iniciar(S)); S.partida.t = 40; Object.assign(yoDe(S), {aire: "", y: 0}); for (let i = 0; i < 30; i++) paso(S, nada, 1 / 30); ok("práctica no termina sola", S.partida.fase === "juego"); }
   document.title = "PRUEBA " + res.join(" | ");
 }
 try { vista = await graficos(); }
@@ -1264,6 +1307,7 @@ if (prueba) {
     for (let i = 0; i < 6; i++) vista?.dibujar(.05); pantallas(); if (!espectando(J) || objetivo()?.tk !== "p0") document.title += " | FALLA espectador"; cambiarVisto(1); if (ojo.tk !== "p1") document.title += " | FALLA siguiente"; cambiarVisto(-1);
     for (let i = 0; i < 6; i++) vista?.dibujar(.05);
   }
+  else if (q.has("escuadra")) { unirse(J, "Tú", 0x3da5ff, "esc"); yoDe(J).entro = 1; yoDe(J).eq = 0; for (const [i, n, e] of [["a", "Beto", 0], ["b", "Carla", 1], ["c", "Dani", 1], ["d", "Eli", -1]]) { const o = nuevoJugador(i, n, 1); o.eq = e; J.gente.set(i, o); } yoDe(J).entro = 0; pantallas(); }
   else if (q.has("menu")) { J.censo.set("a", {r: "br", t: Date.now()}); J.censo.set("b", {r: "d2", t: Date.now()}); J.censo.set("c", {r: "d2", t: Date.now()}); }
   else if (q.has("duelo")) {
     unirse(J, "Tú", 0x3da5ff, "d1"); yoDe(J).entro = 1; const rival = nuevoJugador("rv", "Rival", 0xff4f6d); rival.entro = 2; J.gente.set("rv", rival); iniciar(J);
