@@ -93,6 +93,20 @@ const enAeropuerto = (x, z, m = 0) => AEROPUERTOS.some(a => Math.abs(x - a.x) < 
 const ESCUELA = {x: -48, z: 34, w: 46, d: 38};                   // Centro Escolar Albert Camus
 const enEscuela = (x, z, m = 0) => Math.abs(x - ESCUELA.x) < ESCUELA.w / 2 + m && Math.abs(z - ESCUELA.z) < ESCUELA.d / 2 + m;
 const ZOOMS = [20, 10, 5.5];
+// NPC de adorno: pasa de vez en cuando en su moto morada. No choca, no recibe dano y sale igual en todas las computadoras (depende de la semilla y el reloj)
+const MOTO = {desde: 16, cada: 52, vel: 14};
+const RUTAS_MOTO = (() => {
+  const ida = [[-160, 1.3], [-14, 1.3], [-9, 3.6], [-6, 6.2], [0, 7.6], [6, 6.2], [9, 3.6], [14, 1.3], [160, 1.3]];       // rodea el redondel
+  const sur = [[-1.3, -158], [-1.3, -14], [-3.6, -9], [-6.2, -6], [-7.6, 0], [-6.2, 6], [-3.6, 9], [-1.3, 14], [-1.3, 124]];
+  const espejo = l => l.map(([x, z]) => [-x, -z]).filter(([x, z]) => z < 126);
+  return [ida, sur, ida.map(([x, z]) => [-x, -z]), [[1.3, 124], ...espejo(sur).filter(q => q[1] < 124)]];
+})();
+function motorista(semilla, t) {
+  const k = Math.floor((t - MOTO.desde) / MOTO.cada); if (k < 0) return null;
+  const ruta = RUTAS_MOTO[(Math.abs(semilla | 0) + k) % RUTAS_MOTO.length]; let d = (t - MOTO.desde - k * MOTO.cada) * MOTO.vel;
+  for (let i = 1; i < ruta.length; i++) { const [a, b] = ruta[i - 1], [c, e] = ruta[i], l = Math.hypot(c - a, e - b); if (d <= l) return {x: a + (c - a) * d / l, z: b + (e - b) * d / l, yaw: Math.atan2(c - a, e - b), vuelta: k}; d -= l; }
+  return null;
+}
 const CAMIONES = [[-18, -52], [34, 46], [-112, -28], [100, -92], [22, 112]], REANIMA = 4, ENFRIA = 25;
 const enCamion = (x, z, m = 0) => CAMIONES.some(([a, b]) => Math.abs(x - a) < 1.3 + m && Math.abs(z - b) < 2.6 + m);
 const conMedallas = J => J.partida.modo === "esc";                                    // mira telescopica: 4x, 8x y 14x
@@ -1566,7 +1580,7 @@ function ciclo(ahora) {
 
 // ================================================================ GRAFICOS
 async function graficos() {
-  const T = await import("./three.module.js"), {crearArte} = await import("./royale_arte.js?v=5");
+  const T = await import("./three.module.js"), {crearArte} = await import("./royale_arte.js?v=6");
   const r = new T.WebGLRenderer({canvas: lienzo, antialias: true, powerPreference: "high-performance"});
   r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 1.02;
   r.setPixelRatio(Math.min(1.5, devicePixelRatio)); r.shadowMap.enabled = true; r.shadowMap.type = T.PCFSoftShadowMap;
@@ -1580,7 +1594,7 @@ async function graficos() {
   const cubo = new T.BoxGeometry(1, 1, 1), esfera = new T.SphereGeometry(1, 28, 20), cono = new T.ConeGeometry(1, 1, 9), roca = new T.DodecahedronGeometry(1), cil = new T.CylinderGeometry(1, 1, 1, 14);
   const malla = (g, m, x, y, z, sx, sy, sz, padre = escena) => { const o = new T.Mesh(g, m); o.position.set(x, y, z); o.scale.set(sx, sy, sz); o.castShadow = o.receiveShadow = true; padre.add(o); return o; };
   const letrero = (txt, color = "#fff", ancho = 4) => { const c = document.createElement("canvas"); c.width = 512; c.height = 96; const g = c.getContext("2d"); g.font = "900 56px system-ui"; g.textAlign = "center"; g.lineWidth = 12; g.strokeStyle = "#000b"; g.strokeText(txt, 256, 68, 500); g.fillStyle = color; g.fillText(txt, 256, 68, 500); const s = new T.Sprite(new T.SpriteMaterial({map: new T.CanvasTexture(c), transparent: true, depthWrite: false})); s.scale.set(ancho, ancho * 96 / 512, 1); return s; };
-  let mundo = null, W = null, vZonas = new Map(), vBarreras = null, vBomba = null, vCarros = [], vCajas = new Map(), vProps = new Map(), vItems = new Map(), vCofres = new Map(), gente = new Map(), efectos = [], vProy = [], culatazo = 0, temblor = 0, reloj = 0, nave = null; const marcas = new Map();
+  let mundo = null, W = null, vZonas = new Map(), vBarreras = null, vBomba = null, vCarros = [], vCajas = new Map(), vProps = new Map(), vItems = new Map(), vCofres = new Map(), gente = new Map(), efectos = [], vProy = [], culatazo = 0, temblor = 0, reloj = 0, nave = null; const marcas = new Map(); let moto = null;
   function construirMundo() {
     if (mundo) escena.remove(mundo);
     mundo = new T.Group(); escena.add(mundo); W = J.W; vCajas = new Map(); vProps = new Map(); vItems = new Map(); vCofres = new Map();
@@ -1673,9 +1687,11 @@ async function graficos() {
   const api = {
     reiniciar() { W = null; for (const o of gente.values()) escena.remove(o.g); gente.clear(); },
     retroceso() { culatazo = 1; },
+    retrato(x, y, z, a, b, c) { cam.position.set(x, y, z); cam.lookAt(a, b, c); cam.fov = 40; cam.updateProjectionMatrix(); sol.position.set(a + 20, 60, c + 25); sol.target.position.set(a, 0, c); r.render(escena, cam); api.fijo = true; },
     distancia() { cam.getWorldDirection(dirCam); const o = [cam.position.x, cam.position.y, cam.position.z], d = [dirCam.x, dirCam.y, dirCam.z], m = rayoMundo(J.W, o, d, 500), g = rayoGente(J, o, d, m.dist); return g.quien ? g.dist : m.dist; },
     apunte() { const p = yoDe(J); if (!p) return null; cam.getWorldDirection(dirCam); const adel = Math.max(0, (p.x - cam.position.x) * dirCam.x + (p.y + 1.4 - cam.position.y) * dirCam.y + (p.z - cam.position.z) * dirCam.z); return {o: [cam.position.x + dirCam.x * adel, cam.position.y + dirCam.y * adel, cam.position.z + dirCam.z * adel], d: [dirCam.x, dirCam.y, dirCam.z]}; },
     dibujar(dt) {
+      if (api.fijo) return;
       reloj += dt;
       if (calidad !== graficosAltos) ajustarCalidad(graficosAltos);
       if (!prueba && graficosAltos && !calidadElegida && jugando(J)) { lentos = Math.max(0, lentos + (dt > .045 ? dt : -dt)); if (lentos > 4) { graficosAltos = false; grande = ["Gráficos bajados para que vaya fluido", Date.now() + 3000]; htmlV = ""; } }   // equipo lento
@@ -1760,6 +1776,17 @@ async function graficos() {
       if (activa && conEquipos(P.modo)) for (const o of J.gente.values()) { if (!aliado(J, o.tk) || !o.vivo || o.partida !== P.id || o.aire === "bus") continue;
         const color = eqDe(J, o.tk) === 1 ? "#e8261c" : "#0a6cff"; let s = marcas.get(o.tk); if (!s || s.userData.color !== color) { if (s) escena.remove(s); s = marcador(color); s.userData.color = color; marcas.set(o.tk, s); escena.add(s); }
         s.visible = true; s.position.set(o.x, o.y + (o.carro >= 0 ? 3.3 : o.agachado ? 2.3 : 2.75), o.z); }
+      const npc = activa && conTormenta(P.modo) ? motorista(P.semilla, P.t) : null; if (moto) moto.g.visible = !!npc;
+      if (npc) {
+        if (!moto) { moto = arte.motorista(); escena.add(moto.g); moto.rumbo = npc.yaw; moto.banco = 0; moto.ruido = 0; }
+        moto.g.visible = true; if (moto.vuelta !== npc.vuelta) { moto.vuelta = npc.vuelta; moto.rumbo = npc.yaw; moto.banco = 0; }
+        const dy = Math.atan2(Math.sin(npc.yaw - moto.rumbo), Math.cos(npc.yaw - moto.rumbo)), paso2 = dy * Math.min(1, dt * 6); moto.rumbo += paso2;
+        moto.banco += (Math.max(-.5, Math.min(.5, -paso2 / Math.max(dt, .001) * .42)) - moto.banco) * Math.min(1, dt * 6);        // se acuesta hacia adentro de la curva
+        moto.g.position.set(npc.x, 0, npc.z); moto.g.rotation.y = moto.rumbo; moto.cuerpo.rotation.z = moto.banco; for (const r of moto.ruedas) r.rotation.x += dt * MOTO.vel / .4;
+        const lejos = p ? Math.hypot(npc.x - p.x, npc.z - p.z) : 999, saluda = lejos < 24; moto.brazo.visible = !saluda; moto.saludo.visible = saluda; moto.saludo.rotation.z = Math.sin(reloj * 9) * .09;
+        if (saluda && moto.pito !== npc.vuelta) { moto.pito = npc.vuelta; tono(520, 520, .13, .12, "square"); setTimeout(() => tono(520, 520, .22, .12, "square"), 190); }
+        moto.ruido -= dt; if (moto.ruido <= 0 && lejos < 55) { moto.ruido = .11; tono(92 + Math.random() * 16, 80, .13, .09 * (1 - lejos / 55), "sawtooth"); }
+      }
       const br = activa && conTormenta(P.modo), q = br ? ruta(P.semilla) : null; bus.visible = br && P.t < VUELO; if (bus.visible) { const k = P.t / VUELO; bus.position.set(q.x0 + (q.x1 - q.x0) * k, 87, q.z0 + (q.z1 - q.z0) * k); bus.rotation.y = q.a; }
       const s = br ? tormenta(P.semilla, P.t) : null; muro.visible = !!s; if (s) { muro.position.x = s.x; muro.position.z = s.z; muro.scale.set(Math.max(.5, s.r), 1, Math.max(.5, s.r)); muro.material.opacity = (s.r > 180 ? .1 : .26) + .04 * Math.sin(reloj * 2); }
       while (vProy.length < J.proy.length) { const g = new T.Group(); escena.add(g); vProy.push(g); }
@@ -2080,6 +2107,8 @@ if (prueba) {
     ok("revive y cae en paracaidas sobre el camion (y " + Math.round(yoDe(B1).y) + ")", yoDe(B1).vivo && yoDe(B1).paraca && yoDe(B1).y > 20 && B1.inv[0]?.t === "pistola" && A1.gente.get("m2").vivo && !A1.medallas.length);
     av(7); ok("aterriza y la partida sigue", yoDe(B1).vivo && yoDe(B1).suelo && A1.partida.fase === "juego" && !espectando(B1));
     recibirDano(B1, 999, "m3", "fusil", true); av(.3); recibirDano(A1, 999, "m3", "fusil", true); av(1); ok("si cae toda la escuadra, termina la partida", A1.partida.fase !== "juego" && C1.partida.ganaEq === 1); }
+  { let vistas = 0, total = 0, choca2 = 0, fuera = 0; for (let s = 0; s < 4; s++) for (let q = 0; q < 300; q += .25) { total++; const m = motorista(s, q); if (!m) continue; vistas++; if (Math.hypot(m.x, m.z) < 6.5) choca2++; if (Math.abs(m.x) > 9 && Math.abs(m.z) > 9) fuera++; }
+    ok("el motorista pasa a veces (" + Math.round(vistas / total * 100) + "% del tiempo), por la calle y sin atravesar el redondel", vistas / total > .2 && vistas / total < .6 && !choca2 && !fuera && !motorista(3, 5) && JSON.stringify(motorista(7, 90)) === JSON.stringify(motorista(7, 90))); }
   document.title = "PRUEBA " + res.join(" | ");
 }
 try { vista = await graficos(); }
@@ -2142,6 +2171,9 @@ if (prueba) {
     if (ver === "tanque") { const a = J.W.carros.find(c => c.tipo === "tanque"), b = J.W.carros.find(c => c.tipo === "blindado"); Object.assign(a, {x: 3, y: 0, z: -34, yaw: .3}); Object.assign(b, {x: -4, y: 0, z: -24, yaw: -.4}); Object.assign(yoDe(J), {carro: a.i, asiento: 0, aire: "", yaw: -.15, pitch: -.2}); sentar(yoDe(J), a); rival.x = 500; for (let i = 0; i < 12; i++) vista?.dibujar(.05); pantallas(); }
     if (ver === "camion") { const k = J.W.camiones[0]; J.W.items.set("md", {k: "medalla", de: "x", nombre: "Ana", eq: 0, id: "md", x: k.x + 3.5, y: .05, z: k.z + 2}); Object.assign(yoDe(J), {x: k.x + 9, y: 0, z: k.z + 8, yaw: -2.3, pitch: -.1}); rival.x = 500; for (let i = 0; i < 12; i++) vista?.dibujar(.05); pantallas(); }
     if (ver === "equipo") { const k = J.W.camiones[0], o = rival; J.partida.modo = "esc"; J.partida.eqs = {[J.tk]: 0, [o.tk]: 0}; Object.assign(yoDe(J), {x: k.x + 10, y: 0, z: k.z + 9, yaw: -2.25, pitch: -.08}); Object.assign(o, {x: k.x - 6, y: 0, z: k.z - 7, vivo: true}); J.W.items.set("md", {k: "medalla", de: "x", nombre: "Ana", eq: 0, id: "md", x: k.x + 3.5, y: .05, z: k.z + 2}); for (let i = 0; i < 12; i++) vista?.dibujar(.05); pantallas(); }
+    if (ver === "moto" || ver === "motolado") { J.partida.semilla = 0; J.partida.t = MOTO.desde + 118 / MOTO.vel; const m = motorista(0, J.partida.t); const lado = ver === "motolado";
+      Object.assign(yoDe(J), {x: m.x - 30, y: 0, z: m.z - 30, aire: ""}); rival.x = 500; for (let i = 0; i < 3; i++) vista?.dibujar(.001);
+      vista?.retrato?.(m.x + (lado ? .2 : 2.5), lado ? 1.25 : 1.55, m.z + (lado ? 3.4 : 2.3), m.x, .95, m.z); pantallas(); $("hud").hidden = true; }
     if (ver === "caida") { Object.assign(yoDe(J), {x: -80, y: 30, z: -20, yaw: Math.PI, pitch: -.3, paraca: true}); Object.assign(rival, {x: -83, y: 31, z: -28, yaw: .8, libre: true, arma: "fusil"}); for (let i = 0; i < 12; i++) vista?.dibujar(.05); pantallas(); }
     if (ver === "desliza") { Object.assign(yoDe(J), {x: -72, y: 0, z: -34, yaw: Math.PI, pitch: -.14}); Object.assign(rival, {x: -69.8, z: -40, yaw: -1.9, arma: "fusil", agachado: true, desliza: 1}); Object.assign(yoDe(J), {agachado: true, desliza: 1}); J.obra = false; for (let i = 0; i < 12; i++) vista?.dibujar(.03); pantallas(); }
     if (ver === "bosque") { const au = J.W.carros[0]; Object.assign(yoDe(J), {x: au.x + 5, y: 0, z: au.z + 5, yaw: Math.atan2(-5, -5)}); Object.assign(rival, {x: au.x + 2.2, z: au.z + 4, yaw: .5, arma: "fusil"}); }

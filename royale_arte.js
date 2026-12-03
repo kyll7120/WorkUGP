@@ -269,6 +269,89 @@ export function crearArte(T, r, escena) {
     carroceria.add(fuego); return {g, carroceria, ruedas: tipo === "blindado" ? [ruedas[0], ruedas[3], ruedas[1], ruedas[4], ruedas[2], ruedas[5]] : ruedas, fuego, torreta, canon, metra};
   }
 
+  function calcomania(w, h, dibujo) {                            // etiqueta pintada en un lienzo
+    const c = document.createElement("canvas"); c.width = Math.round(w * 640); c.height = Math.round(h * 640); const g = c.getContext("2d"); dibujo(g, c.width, c.height);
+    const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; tx.anisotropy = 8;
+    return new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshStandardMaterial({map: tx, transparent: true, alphaTest: .3, roughness: .45, side: T.FrontSide}));
+  }
+  const pulpo = (g, x, y, r) => {                                 // pulpito lila de las calcomanias
+    g.strokeStyle = g.fillStyle = "#9b86ff"; g.lineCap = "round"; g.lineWidth = r * .34;
+    for (const [a, b, c, d] of [[-.7, .6, -1.25, 1.35], [-.28, .7, -.5, 1.55], [.28, .7, .5, 1.55], [.7, .6, 1.25, 1.35]]) { g.beginPath(); g.moveTo(x + a * r * .7, y + b * r * .6); g.quadraticCurveTo(x + a * r * .75, y + d * r * .95, x + c * r, y + d * r * .86); g.stroke(); }
+    g.beginPath(); g.ellipse(x, y, r, r * .95, 0, 0, 7); g.fill();
+    for (const s of [-1, 1]) { g.fillStyle = "#fff"; g.beginPath(); g.ellipse(x + s * r * .27, y - r * .05, r * .22, r * .28, 0, 0, 7); g.fill(); g.fillStyle = "#17102c"; g.beginPath(); g.arc(x + s * r * .27, y + r * .01, r * .11, 0, 7); g.fill(); }
+    g.strokeStyle = "#3a2a78"; g.lineWidth = r * .07; g.beginPath(); g.arc(x, y + r * .24, r * .2, .25, 2.9); g.stroke();
+  };
+  function motorista() {                                          // NPC en moto deportiva morada
+    const g = new T.Group(), cuerpo = new T.Group(); g.add(cuerpo);
+    const morado = 0x5a14b8, claro = 0x7a2ae0, negro = 0x121216, gris = 0x2c2e35, piel = 0xc8906c, pelo = 0x14100e, camisa = 0x18181c, pantalon = 0x101014;
+    const l = [], det = [], cr = [], ropa = [];
+    const perfil = (lista, pts, ancho, bisel, col, x = 0) => { const f = new T.Shape(); f.moveTo(...pts[0]); for (const q of pts.slice(1)) f.quadraticCurveTo(q[0], q[1], q[2] ?? q[0], q[3] ?? q[1]); f.closePath(); const geo = new T.ExtrudeGeometry(f, {depth: ancho, bevelThickness: bisel, bevelSize: bisel, bevelSegments: 3, curveSegments: 12}); geo.translate(0, 0, -ancho / 2); geo.rotateY(-Math.PI / 2); pieza(lista, geo, col, [x, 0, 0]); geo.dispose(); };
+    const barra = (lista, a, b, rad, col, rad2 = rad) => { const d = V(...b).sub(V(...a)), e = new T.Euler().setFromQuaternion(new T.Quaternion().setFromUnitVectors(V(0, 1, 0), d.clone().normalize())), m = V(...a).add(V(...b)).multiplyScalar(.5); pieza(lista, tubo(rad2, rad, d.length(), 12), col, [m.x, m.y, m.z], [e.x, e.y, e.z]); pieza(lista, bola(rad, 12, 10), col, a); pieza(lista, bola(rad2, 12, 10), col, b); };
+    // carenado
+    perfil(l, [[.98, .78], [.96, .96, .7, 1.0], [.5, 1.03, .38, .94], [.42, .76], [.62, .7], [.88, .68, .98, .78]], .3, .055, morado);                      // frente
+    perfil(l, [[.62, .76], [.4, .86, .2, .84], [-.05, .66], [-.12, .34], [.1, .26, .34, .38], [.56, .56, .62, .76]], .34, .05, morado);                   // costados
+    perfil(l, [[.42, .92], [.3, 1.07, .08, 1.04], [-.14, .96, -.2, .84], [.1, .76], [.42, .92]], .24, .06, claro);                                        // tanque
+    perfil(l, [[-.5, .82], [-.8, .9, -1.04, 1.04], [-1.02, .94], [-.84, .76, -.5, .68], [-.5, .82]], .16, .045, morado);                                  // cola
+    perfil(det, [[-.08, .87], [-.28, .8, -.5, .86], [-.78, .95], [-.74, .87], [-.5, .76, -.14, .76], [-.08, .87]], .2, .03, negro);                       // asiento
+    perfil(det, [[.34, .38], [.16, .2, -.05, .19], [-.32, .24], [-.18, .36], [.34, .38]], .26, .035, negro);                                              // quilla
+    perfil(det, [[.25, .72], [-.3, .7], [-.34, .4], [-.1, .28], [.2, .36], [.25, .72]], .24, .03, gris);                                                  // motor
+    for (const x of [-.17, .17]) { pieza(cr, tubo(.11, .11, .05, 18), 0x3c4048, [x, .43, -.08], [0, 0, Math.PI / 2]); for (let i = 0; i < 5; i++) pieza(det, redondo(.04, .018, .3), 0x1c1e24, [x * .95, .55 + i * .035, .04]); barra(det, [x * .75, .62, -.2], [x * .7, .4, -.72], .035, negro); barra(det, [x * .5, .84, -.1], [x * .7, .45, -.28], .03, negro); }
+    barra(cr, [.12, .3, .32], [.16, .24, -.1], .038, 0xb8a88c); barra(cr, [.16, .24, -.1], [.2, .36, -.56], .05, 0xb8a88c, .062); barra(cr, [.2, .36, -.56], [.2, .46, -.9], .075, 0x8c8f96, .068);
+    // suspension, manubrio, luces y espejos
+    for (const x of [-.1, .1]) { barra(det, [x, .4, .74], [x, .62, .67], .033, gris); barra(cr, [x, .62, .67], [x, 1.0, .47], .027, 0x30343c); }
+    perfil(l, [[1.0, .6], [.9, .87, .66, .86], [.48, .76], [.56, .74], [.72, .8, .86, .74], [.94, .68, 1.0, .6]], .13, .02, claro);                      // guardafango delantero
+    barra(det, [-.34, 1.06, .42], [.34, 1.06, .42], .018, negro); for (const x of [-.34, .34]) { barra(det, [x * .82, 1.06, .42], [x * 1.12, 1.055, .41], .029, negro); barra(cr, [x * .8, 1.085, .5], [x * 1.14, 1.07, .47], .009, 0xd0d4da); }
+    for (const s of [-1, 1]) { pieza(det, bola(.1, 18, 12), 0xdfeaf2, [s * .082, .835, .978], [.2, s * .45, s * .28], [.9, .42, .42]); barra(det, [s * .2, .98, .72], [s * .37, 1.08, .68], .016, negro); pieza(det, redondo(.17, .09, .045), negro, [s * .42, 1.09, .68], [0, s * .25, s * .12]); pieza(det, bola(.035), 0xff9a20, [s * .13, .86, -.98], [0, 0, 0], [1.4, .7, 1]); }
+    pieza(det, redondo(.13, .07, .05), 0xe0242c, [0, .97, -1.06]); barra(det, [0, .84, -.96], [0, .66, -1.12], .016, negro); pieza(det, redondo(.19, .11, .015), 0xcfd2d8, [0, .62, -1.13], [-.4, 0, 0]);
+    // ---- persona: camisa y pantalon negros
+    for (const s of [-1, 1]) { barra(ropa, [s * .13, .95, -.28], [s * .235, .83, .14], .095, pantalon, .072); barra(ropa, [s * .235, .83, .14], [s * .23, .42, -.06], .072, pantalon, .052);
+      pieza(ropa, redondo(.115, .085, .24), 0x1b1b20, [s * .235, .37, -.01], [-.12, 0, 0]); barra(det, [s * .15, .35, -.01], [s * .29, .35, -.01], .014, 0x8a8e96); }
+    barra(ropa, [0, .95, -.28], [0, 1.15, -.2], .15, pantalon, .14); barra(ropa, [0, 1.12, -.21], [0, 1.43, -.07], .152, camisa, .165);
+    barra(ropa, [-.17, 1.43, -.08], [.17, 1.43, -.08], .082, camisa);
+    pieza(ropa, tubo(.062, .078, .07, 14), camisa, [0, 1.52, -.04], [.3, 0, 0]); for (const s of [-1, 1]) pieza(ropa, redondo(.075, .016, .075), 0xdfe2ea, [s * .052, 1.515, .035], [.55, s * .55, s * .3]);
+    for (let i = 0; i < 4; i++) pieza(ropa, bola(.011), 0x50525c, [0, 1.43 - i * .075, .088 - i * .035]);
+    // cabeza: pelo corto negro peinado de lado y lentes
+    barra(ropa, [0, 1.5, -.05], [0, 1.58, -.025], .045, piel);
+    pieza(ropa, bola(.128, 28, 20), piel, [0, 1.69, 0], [0, 0, 0], [.98, 1.08, .98]);
+    pieza(ropa, new T.SphereGeometry(.14, 28, 16, 0, Math.PI * 2, 0, Math.PI * .52), pelo, [0, 1.71, -.012], [-.5, 0, 0], [1.02, 1.06, 1.04]);
+    pieza(ropa, bola(.1, 20, 14), pelo, [-.025, 1.805, .05], [.3, .2, .28], [1.2, .46, .95]); pieza(ropa, bola(.07, 16, 12), pelo, [.065, 1.795, .055], [.25, -.2, -.5], [1.05, .4, .9]);
+    for (const s of [-1, 1]) { pieza(ropa, bola(.03), piel, [s * .125, 1.675, -.005], [0, 0, 0], [.55, 1, .8]); pieza(ropa, bola(.052, 14, 10), pelo, [s * .103, 1.74, -.035], [0, 0, 0], [.55, 1.1, 1.25]);
+      pieza(ropa, bola(.017, 12, 8), 0xf6f2ee, [s * .045, 1.695, .113], [0, 0, 0], [1.15, .75, .5]); pieza(ropa, bola(.0095, 10, 8), 0x2a170e, [s * .045, 1.695, .123]);
+      pieza(ropa, redondo(.05, .009, .012), pelo, [s * .046, 1.728, .116], [0, s * .18, -s * .05]);
+      const marco = 0x241a1c; for (const [w, h, x, y] of [[.074, .0085, 0, .0235], [.074, .007, 0, -.0235], [.0085, .052, -.0355, 0], [.0085, .052, .0355, 0]]) pieza(ropa, redondo(w, h, .008), marco, [s * .047 + x, 1.695 + y, .136 - Math.abs(s * .047 + x) * .09], [0, s * .1, 0]);
+      barra(ropa, [s * .082, 1.713, .128], [s * .126, 1.7, .01], .0042, marco); }
+    pieza(ropa, redondo(.022, .008, .008), 0x241a1c, [0, 1.705, .137]); pieza(ropa, bola(.018, 12, 10), piel, [0, 1.662, .124], [0, 0, 0], [.85, 1, .9]);
+    pieza(ropa, new T.TorusGeometry(.029, .0055, 6, 16, Math.PI * .72), 0x9a4a46, [0, 1.65, .108], [0, 0, Math.PI * 1.14]);
+    const brazoDe = (lista, s) => { barra(lista, [s * .21, 1.42, -.08], [s * .31, 1.22, .1], .066, camisa, .052); barra(lista, [s * .31, 1.22, .1], [s * .315, 1.14, .24], .052, camisa, .043); barra(lista, [s * .315, 1.14, .24], [s * .325, 1.075, .39], .037, piel, .029); pieza(lista, bola(.045, 12, 10), piel, [s * .33, 1.072, .42], [0, 0, 0], [1, .8, 1.15]); };
+    brazoDe(ropa, -1);
+    for (const [lista, m] of [[l, pintura], [det, liso], [cr, cromo], [ropa, liso]]) malla(fundir(lista), m, cuerpo);
+    const brazo = new T.Group(); { const q = []; brazoDe(q, 1); malla(fundir(q), liso, brazo); } cuerpo.add(brazo);
+    const saludo = new T.Group(); saludo.position.set(.21, 1.42, -.08); { const q = []; barra(q, [0, 0, 0], [.2, .02, .03], .066, camisa, .052); barra(q, [.2, .02, .03], [.3, .22, .06], .05, camisa, .038); barra(q, [.3, .22, .06], [.32, .3, .07], .03, piel, .027); pieza(q, bola(.05, 12, 10), piel, [.325, .35, .075], [0, 0, 0], [1, 1.15, .6]); malla(fundir(q), liso, saludo); } saludo.visible = false; cuerpo.add(saludo);
+    const parabrisas = new T.Mesh(new T.SphereGeometry(.3, 24, 12, Math.PI * .28, Math.PI * .44, Math.PI * .16, Math.PI * .34), new T.MeshStandardMaterial({color: 0x20242c, transparent: true, opacity: .66, roughness: .08, metalness: .5, side: T.DoubleSide}));
+    parabrisas.position.set(0, .9, .5); parabrisas.rotation.x = -.55; parabrisas.scale.set(.85, 1.25, 1.05); cuerpo.add(parabrisas);
+    // llantas con aro morado y discos
+    const ruedas = [];
+    for (const [z, ancho] of [[.74, .095], [-.74, .13]]) { const r = new T.Group(); r.position.set(0, .36, z); cuerpo.add(r); const goma = [], aro = [], plata = [];
+      pieza(goma, new T.TorusGeometry(.265, .095, 16, 36), negro, [0, 0, 0], [0, Math.PI / 2, 0], [1, 1, ancho / .095]);
+      for (const s of [-1, 1]) pieza(aro, new T.TorusGeometry(.2, .011, 8, 36), 0x8a2cf0, [s * ancho * .62, 0, 0], [0, Math.PI / 2, 0]);
+      pieza(goma, new T.TorusGeometry(.19, .022, 8, 32), gris, [0, 0, 0], [0, Math.PI / 2, 0]); for (let i = 0; i < 6; i++) for (const d of [-.09, .09]) pieza(goma, redondo(.03, .2, .018), gris, [0, Math.cos(i * 1.047 + d) * .1, Math.sin(i * 1.047 + d) * .1], [i * 1.047 + d, 0, 0]);
+      for (const s of z > 0 ? [-1, 1] : [1]) { pieza(plata, new T.TorusGeometry(.13, .022, 4, 30), 0xb4b8c0, [s * .075, 0, 0], [0, Math.PI / 2, 0], [1, 1, .35]); for (let i = 0; i < 6; i++) pieza(plata, redondo(.008, .12, .022), 0x70747c, [s * .075, Math.cos(i * 1.047) * .07, Math.sin(i * 1.047) * .07], [i * 1.047, 0, 0]); }
+      pieza(plata, tubo(.045, .045, ancho * 2.2, 14), 0x50545c, [0, 0, 0], [0, 0, Math.PI / 2]);
+      malla(fundir(goma), liso, r); malla(fundir(aro), new T.MeshStandardMaterial({vertexColors: true, roughness: .35, metalness: .4, emissive: 0x2a0860}), r); malla(fundir(plata), cromo, r); ruedas.push(r); }
+    // calcomanias a los dos lados y al frente
+    const letra = (g2, txt, x, y, tam, estilo = "800", ancho) => { g2.font = `${estilo} ${tam}px system-ui, Arial`; g2.fillStyle = "#fff"; g2.textAlign = "center"; g2.fillText(txt, x, y, ancho); };
+    for (const s of [-1, 1]) {
+      const poner = (m, x, y, z) => { m.position.set(s * x, y, z); m.rotation.y = s * Math.PI / 2; cuerpo.add(m); };
+      poner(calcomania(.42, .46, (c, w, h) => { c.fillStyle = "#2a0a56"; c.beginPath(); c.moveTo(w * .08, 0); c.lineTo(w, h * .04); c.lineTo(w * .68, h); c.lineTo(w * .2, h * .86); c.closePath(); c.fill(); letra(c, "kira.", w * .52, h * .23, h * .22, "900", w * .8); letra(c, "Learning", w * .53, h * .39, h * .145, "800", w * .78); pulpo(c, w * .5, h * .62, h * .15); }), .228, .53, .24);
+      poner(calcomania(.3, .12, (c, w, h) => { c.fillStyle = "#0e0a18"; c.beginPath(); c.moveTo(0, h * .1); c.lineTo(w, h * .25); c.lineTo(w * .82, h); c.lineTo(w * .1, h * .85); c.closePath(); c.fill(); letra(c, "Ninja", w * .46, h * .58, h * .52, "italic 700", w * .7); c.font = `italic 900 ${h * .28}px system-ui`; c.fillStyle = "#b47cff"; c.fillText("650", w * .66, h * .86); }), .212, .88, .6);
+      poner(calcomania(.38, .085, (c, w, h) => letra(c, "Kawasaki", w / 2, h * .76, h * .82, "900", w * .96)), .216, .275, .02);
+      poner(calcomania(.11, .11, (c, w, h) => pulpo(c, w / 2, h * .36, h * .26)), .09, .76, .74);
+    }
+    const nariz = calcomania(.14, .14, (c, w, h) => pulpo(c, w / 2, h * .36, h * .27)); nariz.position.set(0, .745, 1.05); nariz.rotation.x = .12; cuerpo.add(nariz);
+    g.scale.setScalar(1.12);
+    return {g, cuerpo, ruedas, brazo, saludo};
+  }
+
   function vehiculo(tipo, color) {
     if (tipo === "caza" || tipo === "blindado" || tipo === "tanque") return militar(tipo, color);
     if (tipo === "helicoptero" || tipo === "avion") return aeronave(tipo, color);
@@ -469,6 +552,6 @@ export function crearArte(T, r, escena) {
     }
     matas.count = n; matas.instanceMatrix.needsUpdate = true;
   }
-  return {redondo, capsula, bola, prop, cofre, cuerpo, planeador, construcciones, vehiculo, paracaidas, matas,
+  return {redondo, capsula, bola, prop, cofre, cuerpo, planeador, construcciones, vehiculo, motorista, paracaidas, matas,
     actualizar(dt, cam, W, conPasto) { cieloMat.uniforms.t.value += dt; cielo.position.copy(cam.position); olas.offset.x += dt * .012; olas.offset.y += dt * .007; matas.visible = conPasto && !!W && cam.position.y < 30; if (matas.visible) sembrar(W, cam.position.x, cam.position.z); }};
 }
