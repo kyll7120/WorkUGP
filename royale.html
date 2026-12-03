@@ -32,6 +32,10 @@
   #usar{left:50%;top:64%;width:180px;margin-left:-90px;height:8px;background:#0009;border-radius:4px;overflow:hidden}#usar i{display:block;height:100%;background:#fff}
   #dano{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(circle,#0000 45%,#c00c)}
   #tormenta{position:absolute;inset:0;pointer-events:none;background:#7a2ad855}
+  #espec{position:absolute;left:0;right:0;bottom:6px;text-align:center;pointer-events:none}#espec button{pointer-events:auto;padding:7px 11px;font-size:12px}#espec button.si{background:#ffe45e}
+  #viendo{display:inline-block;background:#000a;border-radius:8px;padding:4px 12px;font-weight:800;margin-bottom:3px}
+  #hud.espectando :is(#vida,#mats,#muni,#barra,#aviso,#usar,#mira,#marca){display:none}
+  #hud.limpio :is(#arriba,#noticias,#mapa,#viendo,#espec button:not(#blimpio)){display:none}#hud.limpio #blimpio{opacity:.55}#hud.limpio #espec{text-align:right;right:6px}
   #velo{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:#101a3ce0;padding:10px;overflow:auto}
   #velo h1{margin:4px;font-size:34px;letter-spacing:2px;color:#ffe45e;text-shadow:0 4px 0 #3a1c8a;font-style:italic}
   button{font:800 13px system-ui;border:0;border-radius:6px;padding:10px 16px;margin:3px;background:#fff;color:#171c45;cursor:pointer;box-shadow:0 3px 0 #0006}
@@ -47,6 +51,7 @@
   <div class="h" id="mira"></div><div class="h" id="marca">✕</div><div class="h" id="arriba"></div><div class="h" id="noticias"></div>
   <canvas id="mapa" width="600" height="600"></canvas>
   <div class="h" id="vida"></div><div class="h" id="mats"></div><div class="h" id="muni"></div><div class="h" id="barra"></div>
+  <div id="espec" hidden><div id="viendo"></div><button data-a="ver:-1">◀ Anterior</button><button data-a="ver:1" class="si">Siguiente ▶</button><button data-a="vista" id="bvista"></button><button data-a="limpio" id="blimpio"></button><button data-a="salir">Salir</button></div>
   <div class="h" id="aviso" hidden></div><div class="h" id="usar" hidden><i></i></div>
 </div>
 <div class="h" id="grande"></div>
@@ -222,9 +227,11 @@ function cambiarSala(J, sala) {
   if (sala === J.sala) return;
   J.sala = sala; J.gente.clear(); J.partida = {fase: "sala", id: 0, t: 0, semilla: 1, lista: [], ganador: null, jefe: null}; J.clave = -1; J.proy = []; J.W = esDuelo(sala) ? crearArena() : crearMapa(1);
 }
-function radar(J) {                                            // los demas jugadores vivos, del mas cercano al mas lejano
-  const p = yoDe(J), P = J.partida;
-  return [...J.gente.values()].filter(o => o.tk !== J.tk && o.vivo && o.partida === P.id && P.lista.includes(o.tk) && o.aire !== "bus").map(o => ({o, d: Math.hypot(o.x - p.x, o.z - p.z)})).sort((a, b) => a.d - b.d);
+const espectando = J => J.unido && J.partida.fase === "juego" && !(enPartida(J) && (yoDe(J).vivo || J.partida.modo === "duelo"));
+const mirables = J => J.partida.lista.map(k => J.gente.get(k)).filter(o => o && o.tk !== J.tk && o.vivo && o.partida === J.partida.id);
+function radar(J, p = yoDe(J)) {                              // los demas jugadores vivos, del mas cercano al mas lejano
+  const P = J.partida;
+  return [...J.gente.values()].filter(o => o.tk !== J.tk && o.tk !== p.tk && o.vivo && o.partida === P.id && P.lista.includes(o.tk) && o.aire !== "bus").map(o => ({o, d: Math.hypot(o.x - p.x, o.z - p.z)})).sort((a, b) => a.d - b.d);
 }
 const cuantos = (J, sala, ahora) => [...J.censo].filter(([k, v]) => k !== J.tk && v.r === sala && ahora - v.t < 6000).length + (J.unido && J.sala === sala ? 1 : 0);
 
@@ -289,6 +296,7 @@ function morir(J, de, arma) {
   const cosas = duelo ? [] : J.inv.filter(Boolean).concat(Object.entries(J.mun).filter(m => m[1] > 0).map(([t, n]) => ({k: "mun", t, n})));
   cosas.forEach((it, i) => { const a = i * 2.4; soltar(J, it, p.x + Math.cos(a) * (.8 + i * .12), Math.max(.05, p.y), p.z + Math.sin(a) * (.8 + i * .12)); });
   J.inv = [null, null, null, null, null];
+  if (!duelo) J.avisar({t: "muerto", de, arma});
   const m = {t: "muere", de, arma, quien: J.tk, partida: J.partida.id}; J.enviar({e: m}); evento(J, m, J.tk);
 }
 function tomar(J, item) {
@@ -510,7 +518,7 @@ function recibir(J, m, ahora) {
 // ================================================================ NAVEGADOR
 const $ = id => document.getElementById(id);
 const prueba = location.search.includes("prueba");
-let enRed = false, vista = null, audio = null, htmlV = "", htmlB = "", htmlM = "", panel = "", mirando = 0, ayuda = false, marcaT = 0, danoT = 0, grande = ["", 0], noticias = [], hechos = [], mapaGrande = false;
+let enRed = false, vista = null, audio = null, htmlV = "", htmlB = "", htmlM = "", panel = "", ayuda = false, marcaT = 0, danoT = 0, grande = ["", 0], noticias = [], hechos = [], mapaGrande = false;
 let miColor = 0x3da5ff; const teclas = {}; let disparando = false, gatilloNuevo = false, arrastre = null;
 const COLORES = [0x3da5ff, 0xff4f6d, 0x4ee07a, 0xffd23f, 0xb07cff, 0xff8c3d, 0x35dbd0, 0xf2f2f2];
 const emitir = o => { if (enRed) WA.event.broadcast("royale", {o: J.tk, r: J.sala, ...o}).catch(console.error); };
@@ -520,6 +528,9 @@ function despertar() { try { audio = audio || new AudioContext(); audio.resume()
 function tono(f0, f1, d, v = .15, tipo = "square", espera = 0) { if (!audio) return; const t = audio.currentTime + espera, o = audio.createOscillator(), g = audio.createGain(); o.type = tipo; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + d); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + d); }
 function ruido(frec, dur, vol) { if (!audio || vol < .01) return; const n = Math.floor(audio.sampleRate * dur), b = audio.createBuffer(1, n, audio.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3); const s = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain(); s.buffer = b; f.type = "lowpass"; f.frequency.value = frec; g.gain.value = vol; s.connect(f); f.connect(g); g.connect(audio.destination); s.start(); }
 const volumen = (x, z) => { const p = yoDe(J); return p ? Math.max(0, 1 - Math.hypot(x - p.x, z - p.z) / 120) : .5; };
+const VISTAS = ["Su cámara", "Alrededor", "Desde arriba"], ojo = {tk: null, modo: 0, az: 0, alt: .35, dist: 6, yaw: 0, limpio: false};
+function objetivo() { const l = mirables(J); let o = l.find(o => o.tk === ojo.tk); if (!o) { o = l.find(o => o.tk === J.matador) || l[0] || null; ojo.tk = o?.tk || null; if (o) ojo.yaw = o.yaw; } return o; }
+function cambiarVisto(n) { const l = mirables(J), o = objetivo(); if (!o) return; const q = l[(l.indexOf(o) + n + l.length) % l.length]; ojo.tk = q.tk; ojo.yaw = q.yaw; }
 function soltarControles() { for (const k in teclas) teclas[k] = false; disparando = gatilloNuevo = false; arrastre = null; J.apuntando = false; mapaGrande = false; document.activeElement?.blur?.(); }
 function avisar(a) {
   if (a.t === "tiro") { const v = a.ajeno ? volumen(a.a[0], a.a[2]) * .7 : .8; ({pistola: () => ruido(3200, .13, v), fusil: () => { ruido(2200, .16, v); tono(180, 60, .1, v * .2); }, subfusil: () => ruido(4200, .08, v * .7), escopeta: () => { ruido(1300, .35, v * 1.5); tono(120, 40, .2, v * .3); }, franco: () => { ruido(1700, .6, v * 1.4); tono(90, 30, .4, v * .3); }}[a.w] || (() => {}))(); hechos.push(a); }
@@ -536,7 +547,8 @@ function avisar(a) {
   else if (a.t === "sinmat") grande = ["Sin materiales: usa el pico ⛏️", Date.now() + 1500];
   else if (a.t === "baja") { grande = ["💀 Eliminaste a " + (a.q?.nombre || ""), Date.now() + 2200]; [784, 1175].forEach((f, i) => tono(f, f, .15, .12, "square", i * .1)); }
   else if (a.t === "noticia") { noticias.unshift([a.txt, Date.now()]); noticias.length = Math.min(5, noticias.length); }
-  else if (a.t === "nueva") { noticias = []; panel = ""; mirando = 0; grande = ["", 0]; marcaT = danoT = 0; hechos = []; soltarControles(); vista?.reiniciar(); }
+  else if (a.t === "muerto") { panel = ""; soltarControles(); document.exitPointerLock?.(); Object.assign(ojo, {tk: a.de, modo: 0, limpio: false}); const q = J.gente.get(a.de); if (q) ojo.yaw = q.yaw; grande = ["💀 " + (q ? "Te eliminó " + q.nombre : "Fuiste eliminado"), Date.now() + 2500]; }
+  else if (a.t === "nueva") { noticias = []; panel = ""; Object.assign(ojo, {tk: null, modo: 0, limpio: false}); grande = ["", 0]; marcaT = danoT = 0; hechos = []; soltarControles(); vista?.reiniciar(); }
   else if (a.t === "ronda") { soltarControles(); tono(520, 1040, .2, .12, "square"); }
   else if (a.t === "salto" || a.t === "planeador") ruido(600, .5, .4);
 }
@@ -548,7 +560,9 @@ function pulsar(a) {
   else if (a === "ayuda") ayuda = !ayuda;
   else if (a === "seguir") { panel = ""; capturar(); }
   else if (a === "completa") document.documentElement.requestFullscreen?.().catch(() => {});
-  else if (a === "mirar") mirando++;
+  else if (a.startsWith("ver:")) cambiarVisto(+a.slice(4));
+  else if (a === "vista") ojo.modo = (ojo.modo + 1) % VISTAS.length;
+  else if (a === "limpio") ojo.limpio = !ojo.limpio;
   else if (a.startsWith("color:")) { miColor = +a.slice(6); if (yoDe(J)) yoDe(J).color = miColor; }
   else if (a.startsWith("tirar:")) { const i = +a.slice(6), s = J.inv[i], p = yoDe(J); if (s) { soltar(J, s, p.x + Math.sin(p.yaw) * 1.6, p.y, p.z + Math.cos(p.yaw) * 1.6); J.inv[i] = null; if (J.sel === i) seleccionar(J, -1); } }
 }
@@ -559,6 +573,7 @@ function tecla(k, e) {
   const p = yoDe(J);
   if (k === "m") { mapaGrande = !mapaGrande; return; }
   if (k === "tab" || k === "i") { e.preventDefault(); panel = panel ? "" : "inv"; if (panel) document.exitPointerLock?.(); else capturar(); return; }
+  if (espectando(J)) { if (k === "a" || k === "arrowleft") cambiarVisto(-1); else if (k === "d" || k === "arrowright" || k === " ") cambiarVisto(1); else if (k === "v") pulsar("vista"); else if (k === "h") pulsar("limpio"); return; }
   if (!jugando(J) || !p) return;
   if (k === " ") saltar(J);
   else if (k === "e") usar(J);
@@ -579,16 +594,16 @@ document.addEventListener("pointerlockchange", () => { if (!document.pointerLock
 const mirarCon = (dx, dy) => { const p = yoDe(J); if (!p) return; const k = .0026 * (J.apuntando ? (p.arma === "franco" ? .28 : .6) : 1); p.yaw -= dx * k; p.pitch = Math.max(-1.35, Math.min(1.3, p.pitch - dy * k)); };
 function gatillo() { disparando = true; gatilloNuevo = true; }
 lienzo.onmousedown = e => {
-  despertar(); if (!enPartida(J)) return;
-  if (!yoDe(J).vivo) { mirando++; return; }
+  despertar(); if (espectando(J)) { arrastre = {x: e.clientX, y: e.clientY, m: 0, ver: true, boton: e.button}; return; }
+  if (!enPartida(J)) return;
   const atrapado = document.pointerLockElement === lienzo;
   if (e.button === 2) { if (J.obra) { const l = Object.keys(MATS); J.material = l[(l.indexOf(J.material) + 1) % 3]; } else J.apuntando = true; }
   else if (atrapado) gatillo();
   else { arrastre = {x: e.clientX, y: e.clientY, m: 0}; capturar(); }
 };
-addEventListener("mousemove", e => { if (document.pointerLockElement === lienzo) mirarCon(e.movementX, e.movementY); else if (arrastre) { const dx = e.clientX - arrastre.x, dy = e.clientY - arrastre.y; arrastre.x = e.clientX; arrastre.y = e.clientY; arrastre.m += Math.abs(dx) + Math.abs(dy); mirarCon(dx * 1.6, dy * 1.6); } });
-addEventListener("mouseup", e => { if (e.button === 2) J.apuntando = false; else { disparando = false; if (arrastre && arrastre.m < 5 && !document.pointerLockElement) { gatilloNuevo = true; } arrastre = null; } });
-addEventListener("wheel", e => { if (!jugando(J)) return; seleccionar(J, ((J.sel + 1 + (e.deltaY > 0 ? 1 : -1) + 6) % 6) - 1); }, {passive: true});
+addEventListener("mousemove", e => { if (arrastre?.ver) { const dx = e.clientX - arrastre.x, dy = e.clientY - arrastre.y; arrastre.x = e.clientX; arrastre.y = e.clientY; arrastre.m += Math.abs(dx) + Math.abs(dy); if (arrastre.m > 6) { const o = objetivo(); if (ojo.modo === 0) { ojo.modo = 1; ojo.az = o?.yaw || 0; } ojo.az -= dx * .007; ojo.alt = Math.max(-.2, Math.min(1.4, ojo.alt + dy * .006)); } return; } if (document.pointerLockElement === lienzo) mirarCon(e.movementX, e.movementY); else if (arrastre) { const dx = e.clientX - arrastre.x, dy = e.clientY - arrastre.y; arrastre.x = e.clientX; arrastre.y = e.clientY; arrastre.m += Math.abs(dx) + Math.abs(dy); mirarCon(dx * 1.6, dy * 1.6); } });
+addEventListener("mouseup", e => { if (arrastre?.ver) { if (arrastre.m <= 6) cambiarVisto(arrastre.boton === 2 ? -1 : 1); arrastre = null; return; } if (e.button === 2) J.apuntando = false; else { disparando = false; if (arrastre && arrastre.m < 5 && !document.pointerLockElement) { gatilloNuevo = true; } arrastre = null; } });
+addEventListener("wheel", e => { if (espectando(J)) { ojo.dist = Math.max(2.5, Math.min(25, ojo.dist + Math.sign(e.deltaY) * .8)); if (ojo.modo === 0) ojo.modo = 1; return; } if (!jugando(J)) return; seleccionar(J, ((J.sel + 1 + (e.deltaY > 0 ? 1 : -1) + 6) % 6) - 1); }, {passive: true});
 function accionar() {                                           // gatillo mantenido o recien apretado
   if (!jugando(J) || (!disparando && !gatilloNuevo) || panel) { gatilloNuevo = false; return; }
   const s = J.sel >= 0 ? J.inv[J.sel] : null;
@@ -605,7 +620,7 @@ function pantallas() {
   let v = "";
   const lista = unidos(J), jefe = administrador(J);
   const duelo = esDuelo(J.sala), n = k => cuantos(J, k, Date.now());
-  if (!J.unido) v = `<h1>UGP ROYALE</h1><p>Elige cómo quieres jugar.</p>${b("unirse:br", `🪂 BATTLE ROYALE · ${n("br")} dentro`, "o")}<p style="margin:4px">Salta del bus, busca armas, construye y sé el último en pie.</p><p style="margin:10px 0 2px;font-size:18px">⚔️ <b>1 VS 1</b> · gana quien llegue a ${META} eliminaciones</p><div>${["d1", "d2", "d3"].map((k, i) => b("unirse:" + k, `Sala ${i + 1} · ${n(k)}/2${n(k) >= 2 ? " llena" : ""}`, "", n(k) >= 2)).join("")}</div><p>${enRed ? "🟢 Conectado: multijugador" : "Sin conexión con WorkAdventure: solo puedes practicar"}</p><div>${b("ayuda", ayuda ? "Ocultar controles" : "🎮 Ver controles")}${b("completa", "⛶ Pantalla completa")}</div>${ayuda ? TECLAS : ""}`;
+  if (!J.unido) v = `<h1>UGP ROYALE</h1><p>Elige cómo quieres jugar.</p>${b("unirse:br", `🪂 BATTLE ROYALE · ${n("br")} dentro`, "o")}<p style="margin:4px">Salta del bus, busca armas, construye y sé el último en pie.</p><p style="margin:10px 0 2px;font-size:18px">⚔️ <b>1 VS 1</b> · gana quien llegue a ${META} eliminaciones</p><div>${["d1", "d2", "d3"].map((k, i) => b("unirse:" + k, `Sala ${i + 1} · ${n(k)}/2${n(k) >= 2 ? " 👀 mirar" : ""}`)).join("")}</div><p>${enRed ? "🟢 Conectado: multijugador" : "Sin conexión con WorkAdventure: solo puedes practicar"}</p><div>${b("ayuda", ayuda ? "Ocultar controles" : "🎮 Ver controles")}${b("completa", "⛶ Pantalla completa")}</div>${ayuda ? TECLAS : ""}`;
   else if (P.fase === "sala") {
     const listo = Date.now() - p.entro > 3000 || !enRed;
     v = `<h1>${duelo ? "⚔️ " + SALAS[J.sala].toUpperCase() : "SALA DE ESPERA"}</h1>${duelo ? `<p>Gana quien llegue primero a <b>${META} eliminaciones</b></p>` : ""}<p style="font-size:22px">👥 <b>${lista.length}</b> jugador(es) dentro</p><div>${lista.map(q => `<span class="jug" style="border-left:6px solid #${q.color.toString(16).padStart(6, "0")}">${q.tk === jefe ? "👑 " : ""}${esc(q.nombre)}${q.tk === J.tk ? " (tú)" : ""}</span>`).join("")}</div>`;
@@ -614,14 +629,24 @@ function pantallas() {
     v += `<div>${b("ayuda", ayuda ? "Ocultar controles" : "🎮 Ver controles")}${b("completa", "⛶ Pantalla completa")}${b("salir", "Salir")}</div>${ayuda ? TECLAS : ""}`;
   } else if (P.fase === "fin" && P.modo === "duelo") { v = `<h1>${P.ganador === J.tk ? "🏆 ¡GANASTE EL DUELO! 🏆" : "FIN DEL DUELO"}</h1><p style="font-size:24px">${P.lista.map(k => J.gente.get(k)).filter(Boolean).map(q => `${esc(q.nombre)} <b>${q.bajas}</b>`).join(" — ")}</p><p>Volviendo a la sala...</p>${b("salir", "Cambiar de modo")}`; }
   else if (P.fase === "fin") { const g = J.gente.get(P.ganador); v = `<h1>${P.ganador === J.tk ? "🏆 ¡ÚLTIMO EN PIE! 🏆" : "FIN DE LA PARTIDA"}</h1><p style="font-size:22px">${g ? "Ganó <b>" + esc(g.nombre) + "</b>" : "Sin ganador"}</p><p>Tus eliminaciones: <b>${p.bajas}</b></p><p>Volviendo a la sala...</p>${b("salir", "Cambiar de modo")}`; }
-  else if (!enPartida(J)) v = `<h1>PARTIDA EN CURSO</h1><p>${duelo ? "El duelo de esta sala ya empezó." : `Quedan ${P.lista.filter(k => J.gente.get(k)?.vivo).length} en pie.`} Entrarás en la siguiente.</p>${b("salir", "Salir")}`;
-  else if (panel === "inv") v = `<h1>INVENTARIO</h1>${J.inv.map((s, i) => `<div class="jug" style="min-width:250px">${i + 1}. ${s ? `<b style="color:${s.k === "arma" ? RAREZA[s.r][1] : "#fff"}">${esc(nombreIt(s))}</b> ${b("tirar:" + i, "Soltar")}` : "vacío"}</div>`).join("<br>")}<p>${Object.entries(J.mun).map(([k, n]) => k + ": " + n).join(" · ")}</p><div>${b("seguir", "Volver", "o")}${b("salir", "Abandonar partida")}</div>${TECLAS}`;
+  else if (panel === "inv" && jugando(J)) v = `<h1>INVENTARIO</h1>${J.inv.map((s, i) => `<div class="jug" style="min-width:250px">${i + 1}. ${s ? `<b style="color:${s.k === "arma" ? RAREZA[s.r][1] : "#fff"}">${esc(nombreIt(s))}</b> ${b("tirar:" + i, "Soltar")}` : "vacío"}</div>`).join("<br>")}<p>${Object.entries(J.mun).map(([k, n]) => k + ": " + n).join(" · ")}</p><div>${b("seguir", "Volver", "o")}${b("salir", "Abandonar partida")}</div>${TECLAS}`;
   $("velo").hidden = !v; if (v !== htmlV) $("velo").innerHTML = htmlV = v;
   if (v && !panel && document.pointerLockElement) document.exitPointerLock();
-  const dentro = enPartida(J) && P.fase === "juego";
+  const dentro = J.unido && P.fase === "juego";
   $("hud").hidden = !dentro; if (!dentro) { $("tormenta").hidden = true; $("grande").textContent = ""; return; }
   const enDuelo = P.modo === "duelo", s = enDuelo ? {x: 0, z: 0, r: 1e4} : tormenta(P.semilla, P.t), vivos = P.lista.filter(k => J.gente.get(k)?.vivo).length;
   const reloj = n => Math.floor(n / 60) + ":" + String(Math.floor(n % 60)).padStart(2, "0");
+  const mirando = espectando(J), visto = mirando ? objetivo() : null;
+  $("hud").className = mirando ? "espectando" + (ojo.limpio ? " limpio" : "") : ""; $("espec").hidden = !mirando;
+  if (mirando) {
+    $("viendo").textContent = visto ? `👀 Viendo a ${visto.nombre} · ❤️ ${Math.ceil(visto.vida)} 🛡️ ${Math.ceil(visto.escudo)} · ${ARMAS[visto.arma]?.n || CURAS[visto.arma]?.n || ""}` : "👀 Esperando jugadores...";
+    $("bvista").textContent = "🎥 " + VISTAS[ojo.modo] + " (V)"; $("blimpio").textContent = ojo.limpio ? "👁 Mostrar (H)" : "🙈 Vista limpia (H)";
+    $("tormenta").hidden = true;
+    $("arriba").innerHTML = enDuelo ? `⚔️ 1 VS 1 · ${P.lista.map(k => J.gente.get(k)).filter(Boolean).map(q => `${esc(q.nombre)} ${q.bajas}`).join(" — ")}` : `👥 ${vivos} vivos<br>🌀 ${s.cerrando ? "La tormenta se cierra" : "Tormenta en"} ${reloj(s.queda)}`;
+    $("noticias").innerHTML = noticias.filter(n => Date.now() - n[1] < 5000).map(n => esc(n[0])).join("<br>");
+    $("grande").textContent = !ojo.limpio && Date.now() < grande[1] ? grande[0] : "";
+    minimapa(s, visto || p); return;
+  }
   const rival = enDuelo ? J.gente.get(P.lista.find(k => k !== J.tk)) : null;
   $("arriba").innerHTML = enDuelo ? `⚔️ 1 VS 1 · a ${META}<br><span style="font-size:20px">Tú ${p.bajas} — ${rival?.bajas || 0} ${esc(rival?.nombre || "(práctica)")}</span>` : `👥 ${vivos} vivos &nbsp; 💀 ${p.bajas}<br>🌀 ${s.cerrando ? "La tormenta se cierra" : "Tormenta en"} ${reloj(s.queda)}<br>${Math.hypot(p.x - s.x, p.z - s.z) > s.r ? '<span style="color:#e6a0ff">⚠ ¡Estás en la tormenta!</span>' : ""}`;
   const otros = p.vivo ? radar(J) : [];
@@ -641,8 +666,8 @@ function pantallas() {
   $("grande").textContent = Date.now() < grande[1] ? grande[0] : "";
   minimapa(s);
 }
-function minimapa(s) {
-  const c = $("mapa"), g = c.getContext("2d"), arena = J.W.arena, L = arena ? 30 : MEDIO, k = 600 / (L * 2), X = x => (x + L) * k, p = yoDe(J);
+function minimapa(s, centro) {
+  const c = $("mapa"), g = c.getContext("2d"), arena = J.W.arena, L = arena ? 30 : MEDIO, k = 600 / (L * 2), X = x => (x + L) * k, p = centro || yoDe(J);
   c.className = mapaGrande ? "grande" : "";
   g.fillStyle = "#4f9a58"; g.fillRect(0, 0, 600, 600);
   g.fillStyle = "#b8a888"; for (const b of J.W.cajas) if (!b.prop && b.y0 < .5 && b.y1 > 1) g.fillRect(X(b.x0), X(b.z0), Math.max(2, (b.x1 - b.x0) * k), Math.max(2, (b.z1 - b.z0) * k));
@@ -653,7 +678,7 @@ function minimapa(s) {
   const ahora = performance.now(), giro = ahora / 450;           // barrido del radar y puntos rojos
   g.fillStyle = "#9dffb055"; g.beginPath(); g.moveTo(X(p.x), X(p.z)); g.arc(X(p.x), X(p.z), 150, giro, giro + .55); g.closePath(); g.fill();
   const tam = mapaGrande ? .7 : 1.6;
-  for (const {o, d} of radar(J)) {
+  for (const {o, d} of radar(J, p)) {
     const x = X(o.x), z = X(o.z), onda = (ahora / 900) % 1;
     g.strokeStyle = `rgba(255,60,60,${1 - onda})`; g.lineWidth = 3; g.beginPath(); g.arc(x, z, (9 + onda * 22) * tam, 0, 7); g.stroke();
     g.save(); g.translate(x, z); g.rotate(-o.yaw); g.fillStyle = "#ff2d2d"; g.strokeStyle = "#fff"; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 15 * tam); g.lineTo(9 * tam, -8 * tam); g.lineTo(-9 * tam, -8 * tam); g.closePath(); g.stroke(); g.fill(); g.restore();
@@ -794,11 +819,18 @@ async function graficos() {
       if (construyendo) { const o = planObra(J), pz = piezaObra(o.tipo, o.cx, o.cz, o.nivel, o.dir, o.mat), clave = pz.id; matF.color.setHex(J.mats[J.material] >= COSTO && !W.obras.has(pz.id) ? 0x4fc3ff : 0xff5050); if (claveF !== clave) { claveF = clave; fantasma.clear(); for (const [x0, y0, z0, x1, y1, z1] of pz.trozos) malla(cubo, matF, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, x1 - x0, y1 - y0, z1 - z0, fantasma).castShadow = false; } }
       // camara
       culatazo = Math.max(0, culatazo - dt * 7); temblor = Math.max(0, temblor - dt);
-      const vivos = activa ? P.lista.map(k => J.gente.get(k)).filter(o => o && o.vivo) : [];
       let foco = activa && p && enPartida(J) && p.vivo ? p : null;
-      if (activa && !foco) foco = (J.matador && mirando === 0 && J.gente.get(J.matador)?.vivo ? J.gente.get(J.matador) : vivos[mirando % Math.max(1, vivos.length)]) || null;
+      const mirar = activa && espectando(J), q2 = mirar ? objetivo() : null;
+      if (q2) { const d = q2.yaw - ojo.yaw; ojo.yaw += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * 9); foco = {...q2, yaw: ojo.yaw}; }
+      else if (activa && !foco && p?.partida === P.id && P.modo === "duelo") foco = J.gente.get(J.matador) || null;
       let fov = 70;
       if (!foco) { const a = reloj * .06, k = W.arena ? .45 : 1; cam.position.set(Math.cos(a) * 95 * k, 55 * k, Math.sin(a) * 95 * k); cam.lookAt(0, 0, 0); }
+      else if (mirar && ojo.modo > 0) {
+        const base = [foco.x, foco.y + 1.5, foco.z], arribaV = ojo.modo === 2, d = direccion(arribaV ? foco.yaw : ojo.az, arribaV ? -1.45 : -ojo.alt), atras = [-d[0], -d[1], -d[2]];
+        let dist = arribaV ? ojo.dist * 4.5 : ojo.dist; if (!arribaV) dist = Math.max(.6, Math.min(dist, rayoMundo(W, base, atras, dist + .3).dist - .25));
+        cam.position.set(base[0] + atras[0] * dist, Math.max(.3, base[1] + atras[1] * dist), base[2] + atras[2] * dist); cam.lookAt(...base);
+        const v = gente.get(foco.tk); if (v) v.g.visible = true;
+      }
       else if (foco.aire === "bus") { const y = foco.yaw, pt = Math.min(.3, foco.pitch); cam.position.set(foco.x - Math.sin(y) * 24 * Math.cos(pt), 96 - Math.sin(pt) * 24, foco.z - Math.cos(y) * 24 * Math.cos(pt)); cam.lookAt(foco.x, 87, foco.z); }
       else {
         const apunta = foco === p && J.apuntando && !J.obra && !p.aire, zoom = apunta && ARMAS[p.arma]?.zoom;
@@ -870,13 +902,23 @@ if (prueba) {
   const z0 = yoDe(A).z; avanza(1, {x: 0, z: 1}); ok("se mueve en la revancha", yoDe(A).z > z0 + 3);
   const lejos = radar(A); yoDe(B).vivo = false; avanza(.1); const sin = radar(A).length;
   ok("radar ve al rival a " + Math.round(lejos[0]?.d) + " m y oculta eliminados", lejos.length === 1 && lejos[0].o.tk === "bb" && sin === 0);
+  yoDe(B).vivo = true;
+  const C = hacerJ("cc", "aa"); unirse(C, "Caro", 3, "d1"); C.gente.get("cc").entro = 3000; for (const X of [A, B]) recibir(C, JSON.parse(JSON.stringify({o: X.tk, r: X.sala, j: estado(yoDe(X)), s: soyAdmin(X) ? resumen(X.partida) : undefined})), 1);
+  ok("tercero entra de espectador y puede ver a " + mirables(C).length, espectando(C) && mirables(C).length === 2 && !espectando(A));
   document.title = "PRUEBA " + res.join(" | ");
 }
 try { vista = await graficos(); }
 catch (err) { console.error(err); $("velo").textContent = "No se pudieron cargar los gráficos: " + err.message; if (prueba) document.title += " | 3D FALLA " + err.message; }
 if (prueba) {
   const q = new URLSearchParams(location.search);
-  if (q.has("menu")) { J.censo.set("a", {r: "br", t: Date.now()}); J.censo.set("b", {r: "d2", t: Date.now()}); J.censo.set("c", {r: "d2", t: Date.now()}); }
+  if (q.has("espectador")) {
+    unirse(J, "Tú", 0x3da5ff); yoDe(J).entro = 1; for (const [i, n] of ["Beto", "Carla"].entries()) { const o = nuevoJugador("p" + i, n, COLORES[i + 1]); o.entro = 2 + i; J.gente.set(o.tk, o); } iniciar(J);
+    for (const [i, k] of ["p0", "p1"].entries()) Object.assign(J.gente.get(k), {partida: J.partida.id, vivo: true, x: -72 + i * 5, y: 0, z: -44 - i * 4, yaw: Math.PI, arma: "fusil", rz: 2, vida: 70, escudo: 40});
+    J.partida.t = 60; Object.assign(yoDe(J), {aire: "", x: -60, y: 0, z: -40}); recibirDano(J, 999, "p0", "fusil"); ojo.modo = +q.get("espectador"); ojo.az = Math.PI + .5; ojo.limpio = q.has("limpio"); grande = ["", 0];
+    for (let i = 0; i < 6; i++) vista?.dibujar(.05); pantallas(); if (!espectando(J) || objetivo()?.tk !== "p0") document.title += " | FALLA espectador"; cambiarVisto(1); if (ojo.tk !== "p1") document.title += " | FALLA siguiente"; cambiarVisto(-1);
+    for (let i = 0; i < 6; i++) vista?.dibujar(.05);
+  }
+  else if (q.has("menu")) { J.censo.set("a", {r: "br", t: Date.now()}); J.censo.set("b", {r: "d2", t: Date.now()}); J.censo.set("c", {r: "d2", t: Date.now()}); }
   else if (q.has("duelo")) {
     unirse(J, "Tú", 0x3da5ff, "d1"); yoDe(J).entro = 1; const rival = nuevoJugador("rv", "Rival", 0xff4f6d); rival.entro = 2; J.gente.set("rv", rival); iniciar(J);
     Object.assign(rival, {partida: J.partida.id, vivo: true, x: -2, y: 0, z: -9, yaw: Math.PI * 0, arma: "escopeta", rz: 3, bajas: 7}); rival.yaw = Math.PI; yoDe(J).bajas = 9; Object.assign(yoDe(J), {x: 0, z: -22});
