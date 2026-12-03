@@ -37,6 +37,8 @@
   button.chico,button.o.chico{font-size:12px;padding:5px 9px;margin:2px}button.chico small{font-weight:600;opacity:.75}.rot{display:inline-block;min-width:96px;text-align:right;margin-right:6px;opacity:.8;font-weight:800}
   #mirilla{position:absolute;inset:0;pointer-events:none;overflow:hidden}#mirilla svg{width:100%;height:100%;overflow:visible}
   #hud.enmira :is(#mira,#mats,#barra,#mapa,#tacbar,#aviso){display:none}#mirilla text{font:700 4px system-ui;fill:#b8ffc8;stroke:#000;stroke-width:.9px;paint-order:stroke}
+  #nuke{left:50%;top:78px;transform:translateX(-50%);background:#000b;border:2px solid #ffd21f;border-radius:10px;padding:4px 12px;font:900 14px system-ui;color:#ffe45e;white-space:nowrap}#nuke.alarma{border-color:#ff2a1a;color:#fff;background:#a0100ad9;font-size:17px;animation:latido .5s infinite alternate}@keyframes latido{to{background:#e0231ae6}}
+  #flash{position:absolute;inset:0;z-index:3;pointer-events:none;background:#fff8e8;opacity:0}
   #usar{left:50%;top:64%;width:180px;margin-left:-90px;height:8px;background:#0009;border-radius:4px;overflow:hidden}#usar i{display:block;height:100%;background:#fff}
   #dano{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(circle,#0000 45%,#c00c)}
   #tormenta{position:absolute;inset:0;pointer-events:none;background:#7a2ad855}
@@ -61,7 +63,7 @@
   <canvas id="mapa" width="600" height="600"></canvas>
   <div class="h" id="vida"></div><div class="h" id="mats"></div><div class="h" id="muni"></div><div class="h" id="barra"></div>
   <div id="espec" hidden><div id="viendo"></div><button data-a="ver:-1">◀ Anterior</button><button data-a="ver:1" class="si">Siguiente ▶</button><button data-a="vista" id="bvista"></button><button data-a="limpio" id="blimpio"></button><button data-a="salir">Salir</button></div>
-  <div class="h" id="aviso" hidden></div><div class="h" id="usar" hidden><i></i></div><div class="h" id="auto" hidden></div><div id="mirilla" hidden></div><div class="h" id="tacbar" hidden></div>
+  <div class="h" id="aviso" hidden></div><div class="h" id="usar" hidden><i></i></div><div class="h" id="auto" hidden></div><div id="mirilla" hidden></div><div class="h" id="nuke" hidden></div><div id="flash"></div><div class="h" id="tacbar" hidden></div>
 </div>
 <div id="destello"></div><div class="h" id="grande"></div>
 <div id="velo">Cargando...</div>
@@ -79,6 +81,8 @@ const ARMAS = {
   rpg: {n: "RPG guiado", i: "🎯", dano: 120, cad: 1, cargador: 1, recarga: 3.2, disp: .002, mun: "cohete", proyectil: 34, radio: 6.5, cohete: true, guia: 3.2, vida: 9, vdano: 560},
   obus: {n: "Cañón del tanque", i: "💥", dano: 130, cad: 2.4, disp: .002, proyectil: 85, radio: 7, cohete: true, vdano: 650},
   misil: {n: "Misil del caza", i: "🚀", dano: 105, cad: 1.7, disp: .002, proyectil: 105, radio: 6, cohete: true, guia: 2.2, vida: 4.5, vdano: 430},
+  kamikaze: {n: "Kamikaze", i: "✈️", dano: 999, radio: 13, amigo: true, vdano: 3000},
+  nuclear: {n: "Bomba atómica", i: "☢️", dano: 999},
   metralla: {n: "Metralleta montada", i: "🔫", dano: 19, obra: 30, cad: .075, alcance: 230, disp: .019},
   granada: {n: "Granadas", i: "💣", dano: 85, cad: .9, proyectil: 22, radio: 5.5, apila: 6},
   martillo: {n: "Martillo de impacto", i: "🔨", dano: 35, cad: .75, alcance: 4.4, obra: 170, cargas: 3, rec: 9, emp: 17, sube: 11.5, especial: "martillo"},
@@ -93,6 +97,7 @@ const enAeropuerto = (x, z, m = 0) => AEROPUERTOS.some(a => Math.abs(x - a.x) < 
 const ESCUELA = {x: -48, z: 34, w: 46, d: 38};                   // Centro Escolar Albert Camus
 const enEscuela = (x, z, m = 0) => Math.abs(x - ESCUELA.x) < ESCUELA.w / 2 + m && Math.abs(z - ESCUELA.z) < ESCUELA.d / 2 + m;
 const ZOOMS = [20, 10, 5.5];
+const NUKE = {bajas: 3, cuenta: 10, radio: 85}, CON_VEHICULO = ["carro", "canon", "metralla", "obus", "misil", "kamikaze"];
 // NPC de adorno: pasa de vez en cuando en su moto morada. No choca, no recibe dano y sale igual en todas las computadoras (depende de la semilla y el reloj)
 const MOTO = {desde: 16, cada: 52, vel: 14};
 const RUTAS_MOTO = (() => {
@@ -375,7 +380,7 @@ function camaraLibre(W, f, d, lado, dist, justo) {
 const nuevoJugador = (tk, nombre, color) => ({tk, nombre, color, entro: Date.now(), x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, vida: 100, escudo: 0, vivo: false, partida: -1, aire: "", agachado: false, bajas: 0, arma: "pico", rz: 0, visto: 0, golpe: 9, vape: 99, conVape: false, conCig: false, fumaCig: false, ag: 0, eq: -1, carro: -1, asiento: 0, desliza: 0, libre: false, paraca: false, volando: false, golpazo: "", gancho: null, cd: null});
 function crearJuego(tk, enviar, avisar) {
   return {tk, enviar, avisar, ronda: 0, murio: -1, pendiente: 0, sala: "br", censo: new Map(), solo: false, renueva: 0, gente: new Map(), unido: false, desde: 0, partida: {fase: "sala", id: 0, t: 0, semilla: 1, lista: [], ganador: null, jefe: null}, W: crearMapa(1), clave: -1, inv: [null, null, null, null, null], sel: -1, mats: {madera: 0, piedra: 0, metal: 0}, mun: {ligera: 0, media: 0, cartuchos: 0, pesada: 0, cohete: 0},
-    obra: false, pieza: "pared", material: "madera", recarga: 0, cadencia: 0, uso: 0, proy: [], matador: null, nitro: 100, fijando: null, zoomN: 1, medallas: [], reanima: null, camionListo: {}, atropellos: {}, reloj: 0, formato: "completa", creditos: 0, racha: 0, ult: 0, hab: {c: 0, q: 0, e: 0}, cobrada: 0, canal: null, medio: 0, ciego: 0, lento: 0, revelados: {}, rafaga: 0, mantiene: false};
+    obra: false, pieza: "pared", material: "madera", recarga: 0, cadencia: 0, uso: 0, proy: [], matador: null, nitro: 100, bajasV: 0, nukes: 0, bombas: [], fijando: null, zoomN: 1, medallas: [], reanima: null, camionListo: {}, atropellos: {}, reloj: 0, formato: "completa", creditos: 0, racha: 0, ult: 0, hab: {c: 0, q: 0, e: 0}, cobrada: 0, canal: null, medio: 0, ciego: 0, lento: 0, revelados: {}, rafaga: 0, mantiene: false};
 }
 const yoDe = J => J.gente.get(J.tk);
 const unidos = J => [...J.gente.values()].sort((a, b) => a.entro - b.entro || (a.tk < b.tk ? -1 : 1));
@@ -397,7 +402,7 @@ function iniciar(J) {
 function preparar(J) {                                          // al empezar una partida: mapa nuevo y todos al bus
   const P = J.partida;
   if (P.fase === "sala" || P.id === J.clave) return;
-  J.medallas = []; J.reanima = null; J.camionListo = {}; J.fijando = null;
+  J.medallas = []; J.reanima = null; J.camionListo = {}; J.fijando = null; J.bajasV = 0; J.nukes = 0; J.bombas = [];
   J.clave = P.id; J.ronda = P.ronda || 0; J.murio = -1; J.pendiente = 0; J.W = P.modo === "duelo" ? crearArena() : P.modo === "tac" ? crearBomba() : crearMapa(P.semilla); J.proy = []; J.matador = null;
   limpiarControles(J);
   const p = yoDe(J);
@@ -601,7 +606,7 @@ function guiar(J, q, a, dt) {                                  // el proyectil v
 function explotar(J, e) {
   const a = ARMAS[e.w], p = yoDe(J);
   if (!a?.radio) return;
-  if (jugando(J) && !dentroCerrado(J, p)) { const dx = p.x - e.x, dy = p.y + 1 - e.y, dz = p.z - e.z, d = Math.hypot(dx, dy, dz); if (d < a.radio) { if (e.de === J.tk || !aliado(J, e.de)) recibirDano(J, Math.round(a.dano * (1 - d / a.radio * .6)), e.de, e.w); const f = (a.empuja || 7) * (1 - d / a.radio * .45), n = Math.hypot(dx, dz) || 1; if (p.vivo) empujar(J, [dx / n * f * (a.empuja ? .9 : .5), f * (a.empuja ? .85 : 1), dz / n * f * (a.empuja ? .9 : .5)]); } }
+  if (jugando(J) && (a.amigo || !dentroCerrado(J, p))) { const dx = p.x - e.x, dy = p.y + 1 - e.y, dz = p.z - e.z, d = Math.hypot(dx, dy, dz); if (d < a.radio) { if (a.amigo || e.de === J.tk || !aliado(J, e.de)) recibirDano(J, Math.round(a.dano * (1 - d / a.radio * .6)), e.de, e.w); const f = (a.empuja || 7) * (1 - d / a.radio * .45), n = Math.hypot(dx, dz) || 1; if (p.vivo) empujar(J, [dx / n * f * (a.empuja ? .9 : .5), f * (a.empuja ? .85 : 1), dz / n * f * (a.empuja ? .9 : .5)]); } }
   if (a.empuja) { J.avisar({t: "boom", ...e}); return; }
   for (const c of J.W.carros || []) if (!c.quitado && Math.hypot(c.x - e.x, c.y + .6 - e.y, c.z - e.z) < a.radio + (CARROS[c.tipo].caja ? 1.2 : 0)) danarCarro(J, c.i, a.vdano || 200);
   for (const id of new Set([...cerca(J.W, e.x - a.radio, e.z - a.radio, e.x + a.radio, e.z + a.radio)].filter(c => (c.obra || c.prop) && Math.hypot(Math.max(c.x0 - e.x, 0, e.x - c.x1), Math.max(c.y0 - e.y, 0, e.y - c.y1), Math.max(c.z0 - e.z, 0, e.z - c.z1)) < a.radio * .8).map(c => c.obra || c.prop))) danarEstructura(J.W, id, a.cohete ? 400 : 220);
@@ -621,6 +626,31 @@ function construir(J) {
   const o = planObra(J);
   if (!ponerObra(J.W, o)) return false;
   J.mats[J.material] -= COSTO; J.cadencia = .13; J.enviar({e: {t: "obra", o, ...sello(J)}}); J.avisar({t: "obra"}); return true;
+}
+function lanzarNuke(J) {                                       // premio por 3 bajas con vehiculos: cae donde apuntas
+  const p = yoDe(J); if (!jugando(J) || !(J.nukes > 0)) return false;
+  let x = p.x + Math.sin(p.yaw) * 60, z = p.z + Math.cos(p.yaw) * 60;
+  if (J.mira) { const h = rayoMundo(J.W, J.mira.o, J.mira.d, 260); if (h.dist < 259) { x = J.mira.o[0] + J.mira.d[0] * h.dist; z = J.mira.o[2] + J.mira.d[2] * h.dist; } }
+  J.nukes--; const e = {t: "nuclear", x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, ...sello(J)}; J.enviar({e}); evento(J, e, J.tk); return true;
+}
+function devastar(W, x, z, R) {                                // arrasa casas, arboles, rocas y construcciones
+  const dentro = (a, b) => Math.hypot(a - x, b - z) < R, r = dado(Math.round(x * 7 + z * 13) + 5);
+  for (const o of [...W.obras.values()]) if (dentro(o.cx * G + G / 2, o.cz * G + G / 2)) danarEstructura(W, o.id, 1e9);
+  for (const q of [...W.props.values()]) if (dentro(q.x, q.z)) danarEstructura(W, q.id, 1e9);
+  const casas = W.casas || [], caen = casas.filter(c => dentro((c.x0 + c.x1) / 2, (c.z0 + c.z1) / 2)), de = (l, a, b) => l.some(c => a > c.x0 - .7 && a < c.x1 + .7 && b > c.z0 - .7 && b < c.z1 + .7);
+  for (const c of [...W.cajas]) { const a = (c.x0 + c.x1) / 2, b = (c.z0 + c.z1) / 2; if (c.obra || c.prop || (W.camiones || []).some(k => Math.hypot(k.x - a, k.z - b) < .5)) continue; if (de(caen, a, b) || !de(casas, a, b) && dentro(a, b)) quitarCaja(W, c); }
+  W.casas = casas.filter(c => !caen.includes(c));
+  W.vanos = (W.vanos || []).filter(v => !de(caen, (v.a + v.c) / 2, (v.b + v.e) / 2)); W.tejados = (W.tejados || []).filter(v => !de(caen, (v.x0 + v.x1) / 2, (v.z0 + v.z1) / 2));
+  W.adornos = (W.adornos || []).filter(a => !dentro(a.x, a.z)); if (W.escuela && dentro(W.escuela.x, W.escuela.z)) W.escuela = null;
+  for (const q of [...W.items.values(), ...(W.cofres || [])]) if (q.y > .6 && dentro(q.x, q.z)) q.y = .05;
+  for (const c of caen) for (let i = 0; i < 7; i++) { const a = c.x0 + r() * (c.x1 - c.x0 - 1.4), b = c.z0 + r() * (c.z1 - c.z0 - 1.4), s = .6 + r() * 1.4, k = {x0: a, x1: a + s, y0: 0, y1: .15 + r() * .35, z0: b, z1: b + s * (.5 + r()), color: [0x3a342e, 0x55483a, 0x27231f][i % 3]}; W.cajas.push(k); indexar(W, k); }   // escombros
+  (W.crateres ||= []).push({x, z, r: R}); W.cambio = (W.cambio || 0) + 1;
+}
+function detonar(J, b) {
+  const p = yoDe(J), R = NUKE.radio;
+  if (jugando(J)) { const d = Math.hypot(p.x - b.x, p.z - b.z); if (d < R) recibirDano(J, 999, b.de, "nuclear", true); else if (d < R * 1.4) { recibirDano(J, 60, b.de, "nuclear"); if (p.vivo && p.carro < 0) empujar(J, [(p.x - b.x) / d * 20, 13, (p.z - b.z) / d * 20]); } }
+  for (const c of J.W.carros || []) if (!c.quitado && Math.hypot(c.x - b.x, c.z - b.z) < R * 1.1) danarCarro(J, c.i, 1e6);
+  devastar(J.W, b.x, b.z, R); J.avisar({t: "hongo", x: b.x, z: b.z});
 }
 function interactuar(J) {                                       // lo que se puede usar con E
   const p = yoDe(J); let mejor = null, d0 = 2.7;
@@ -843,6 +873,14 @@ function conducir(J, c, m, dt) {
     J.enviar({e: {t: "atropello", a: o.tk, d, v: [c.vx / n * vel * .7, 8, c.vz / n * vel * .7].map(q => Math.round(q * 10) / 10), c: [c.x, c.y, c.z].map(q => Math.round(q * 100) / 100), ...sello(J)}}); J.avisar({t: "acierto", d, cabeza: false, p: o}); }
   p.cd = [c.x, c.y, c.z, c.yaw, c.vx, c.vz].map(n => Math.round(n * 100) / 100); p.vx = c.vx; p.vz = c.vz;
 }
+function kamikaze(J, c) {                                      // la nave se estrella: explota y no perdona ni a los amigos
+  const r = n => Math.round(n * 100) / 100, e = {t: "boom", x: r(c.x), y: r(c.y + .8), z: r(c.z), w: "kamikaze", de: J.tk, ...sello(J)};
+  c.vx = c.vz = c.vy = c.vel = c.aire = 0; J.enviar({e}); explotar(J, e);
+}
+function embiste(J, c) {                                       // ¿el aparato le cayo encima a alguien o a otro vehiculo?
+  for (const o of J.gente.values()) if (o.tk !== J.tk && o.vivo && o.partida === J.partida.id && o.carro !== c.i && o.aire !== "bus" && Math.hypot(o.x - c.x, o.z - c.z) < 3 && o.y + 1.8 > c.y - .6 && o.y < c.y + 2.2) return true;
+  return (J.W.carros || []).some(q => q !== c && !q.quitado && Math.hypot(q.x - c.x, q.z - c.z) < 3.4 && Math.abs(q.y - c.y) < 2);
+}
 function volar(J, c, m, dt) {                                  // avion, helicoptero y carro volador
   const p = yoDe(J), T = CARROS[c.tipo], suelo = c.y <= .02 || chocaCarro(J.W, c.x, c.y - .15, c.z, c.yaw).length > 0, sube = !!m.freno, baja = !!m.baja;
   if (T.vuela === "volador" && suelo && !sube) { c.pit = 0; return conducir(J, c, m, dt); }
@@ -858,6 +896,7 @@ function volar(J, c, m, dt) {                                  // avion, helicop
     else if (baja && !suelo) c.pit = (c.y < 40 || c.tira < 1.6) && Math.abs(c.pit) < .7 ? Math.max(-.55, c.pit - ritmo * dt) : c.pit - ritmo * dt;
     else { const p0 = vuelta(c.pit); c.pit = p0 - p0 * Math.min(1, dt * 2); }                                                           // al soltar se endereza por el camino corto
     c.pit = vuelta(c.pit);
+    if (c.y < 9 && c.pit < -.18 && !m.correr && enAeropuerto(c.x, c.z, 14)) c.pit = -.18;                                // en la pista se aterriza suave (con Mayus te estrellas igual)
     if (m.tonel && !suelo) c.rol = vuelta(c.rol + m.tonel * (T.tonel || 2.9) * dt); else c.rol = vuelta(c.rol) * Math.exp(-dt * 3);                        // tonel con Z y X
     if (v >= stall) vy = v * Math.sin(c.pit); else { vy = suelo ? 0 : Math.max(-24, vy - (4 + (stall - v) * 1.1) * dt); if (!sube && !baja) c.pit *= Math.exp(-dt * 3); }   // sin velocidad no hay sustentacion
     if (suelo && vy < 0) vy = 0;
@@ -865,7 +904,8 @@ function volar(J, c, m, dt) {                                  // avion, helicop
   } else {
     if (suelo && !sube) v -= v * Math.min(1, dt * 4);
     else if (m.z > 0) { if (v < max) v = Math.min(max, v + T.acel * dt); else v -= 8 * dt; } else if (m.z < 0) v = Math.max(-10, v - T.acel * dt); else v -= v * Math.min(1, dt * .9);
-    const quiere = sube ? (turbo ? 14 : 9.5) : baja ? -10 : 0; vy += (quiere - vy) * Math.min(1, dt * 3.5); if (suelo && !sube && vy < 0) vy = Math.max(vy, -3);
+    const quiere = sube ? (turbo ? 14 : 9.5) : baja ? (m.correr && !suelo ? -24 : -10) : 0;                           // Mayus + C: picada kamikaze
+    vy += (quiere - vy) * Math.min(1, dt * 3.5); if (suelo && !sube && vy < 0) vy = Math.max(vy, -3);
     vh = v; giro = suelo && !sube ? 0 : -m.x * 1.7; c.pit = -v / T.turbo * .28;
   }
   const borde = T.techo ? 125 : 150, lejos = (Math.abs(c.x) > borde || Math.abs(c.z) > borde) && c.x * c.vx + c.z * c.vz > 0 && !(sube && T.vuela === "avion");
@@ -876,7 +916,7 @@ function volar(J, c, m, dt) {                                  // avion, helicop
     const antes = c[eje]; c[eje] = Math.max(-166, Math.min(166, c[eje] + c["v" + eje] * dt));
     const l = chocaCarro(J.W, c.x, c.y, c.z, c.yaw); if (!l.length) continue;
     const top = Math.max(...l.map(q => q.y1)); if (top - c.y <= .65 && !chocaCarro(J.W, c.x, top + .001, c.z, c.yaw).length) { c.y = top + .001; continue; }
-    const golpe = Math.abs(c["v" + eje]); c[eje] = antes; c["v" + eje] = -c["v" + eje] * .2; if (T.vuela === "avion") c.aire = Math.min(c.aire, 3);
+    const golpe = Math.abs(c["v" + eje]); if (!suelo && golpe > 20) return kamikaze(J, c); c[eje] = antes; c["v" + eje] = -c["v" + eje] * .2; if (T.vuela === "avion") c.aire = Math.min(c.aire, 3);
     if (golpe > 5) J.avisar({t: "choque", vel: golpe});
     if (golpe > 10) { const d = Math.round((golpe - 10) * 22); J.enviar({e: {t: "carro", i: c.i, d, ...sello(J)}}); danarCarro(J, c.i, d); if (p.carro < 0) return; }
   }
@@ -884,11 +924,12 @@ function volar(J, c, m, dt) {                                  // avion, helicop
   const l = chocaCarro(J.W, c.x, c.y, c.z, c.yaw);
   if (l.length || c.y <= 0) {
     if (vy <= 0) { const top = l.length ? Math.max(...l.map(q => q.y1)) + .001 : 0; c.y = top - antes < 1.6 ? Math.max(0, top) : antes;
-      if (-vy > 13) { const d = Math.round((-vy - 13) * 45); J.enviar({e: {t: "carro", i: c.i, d, ...sello(J)}}); danarCarro(J, c.i, d); if (p.carro < 0) return; J.avisar({t: "choque", vel: -vy}); } }
+      if (-vy > 12) return kamikaze(J, c); }
     else c.y = antes;
     vy = 0;
   }
   c.vy = vy; c.vel = vh;
+  if (!suelo && Math.hypot(vh, vy) > 16 && embiste(J, c)) return kamikaze(J, c);
   p.cd = [c.x, c.y, c.z, c.yaw, c.vx, c.vz, c.pit || 0, c.rol || 0].map(n => Math.round(n * 100) / 100); p.vx = c.vx; p.vz = c.vz; p.vy = 0;
 }
 function aeronaves(J, dt) {                                     // las que quedan sin piloto bajan solas; las destruidas reaparecen
@@ -941,6 +982,7 @@ function paso(J, m, dt) {
   aeronaves(J, dt);
   for (const o of J.gente.values()) if (o.tk !== J.tk && o.carro >= 0 && J.W.carros?.[o.carro]) sentar(o, J.W.carros[o.carro]);
   if (J.partida.fase === "sala") return;
+  if (J.bombas?.length) J.bombas = J.bombas.filter(b => { b.t += dt; if (b.t < NUKE.cuenta) return true; detonar(J, b); return false; });
   if (p && enPartida(J) && p.vivo) {
     mover(J, J.canal ? {x: 0, z: 0} : m, dt);
     if (J.partida.fase === "juego" && conTormenta(J.partida.modo) && p.aire !== "bus") { const s = tormenta(J.partida.semilla, J.partida.t); if (Math.hypot(p.x - s.x, p.z - s.z) > s.r) { J.ardor = (J.ardor || 0) + dt; if (J.ardor >= 1) { J.ardor = 0; recibirDano(J, s.dano, null, "tormenta", true); } } }
@@ -1207,6 +1249,7 @@ function evento(J, e, de) {
   else if (e.t === "empuje" && e.a === J.tk && Array.isArray(e.v) && e.v.length === 3 && n(...e.v) && vigente(J, e)) empujar(J, e.v);
   else if (e.t === "onda" && n(e.x, e.y, e.z) && ARMAS[e.w]) J.avisar({...e, ajeno: true});
   else if (e.t === "obra" && e.o && ["pared", "piso", "rampa", "techo"].includes(e.o.tipo) && n(e.o.cx, e.o.cz, e.o.nivel, e.o.dir) && vigente(J, e)) ponerObra(J.W, e.o);
+  else if (e.t === "nuclear") { if (n(e.x, e.z) && vigente(J, e) && J.bombas.length < 4) { J.bombas.push({x: e.x, z: e.z, t: 0, de}); J.avisar({t: "sirena"}); } }
   else if (e.t === "toma") J.W.items.delete(e.id);
   else if (e.t === "reanima") { if (conMedallas(J) && n(e.c) && typeof e.a === "string" && vigente(J, e) && eqDe(J, de) === eqDe(J, e.a)) { J.camionListo[e.c] = J.reloj + ENFRIA; if (e.a === J.tk) volver(J, e.c); else { const o = J.gente.get(e.a); if (o) { o.vivo = true; o.vida = 100; } } } }
   else if (["planta", "desactiva", "tira"].includes(e.t)) { if (vigente(J, e)) tacJefe(J, e, de); }
@@ -1221,7 +1264,8 @@ function evento(J, e, de) {
   else if (e.t === "tiro" && Array.isArray(e.a) && Array.isArray(e.b)) J.avisar({...e, ajeno: true});
   else if (e.t === "vape") { const o = J.gente.get(e.quien); if (o) { o.vape = 0; o.fumaCig = o.conCig = !!e.c; o.conVape = !e.c; } }
   else if (e.t === "pico") { const o = J.gente.get(e.quien); if (o) o.golpe = 0; }
-  else if (e.t === "muere") { const q = J.gente.get(e.quien), k = J.gente.get(e.de), p = yoDe(J); if (q) q.vivo = false; const P = J.partida, punto = P.modo === "duelo" ? P.fase === "juego" && e.partida === P.id && P.lista.includes(J.tk) && P.lista.includes(e.quien) : e.de === J.tk; if (punto && e.quien !== J.tk && p) { p.bajas++; if (P.modo === "duelo" && !(J.renueva > 0)) J.renueva = ESPERA; J.avisar({t: "baja", q}); if (P.modo === "tac") { J.creditos = Math.min(TAC.tope, J.creditos + TAC.baja); J.ult++; } } J.avisar({t: "noticia", txt: k && k !== q ? `${k.nombre} eliminó a ${q?.nombre || "alguien"} ${ARMAS[e.arma]?.i || ""}` : `${q?.nombre || "Alguien"} cayó ${e.arma === "tormenta" ? "en la tormenta 🌀" : e.arma === "caida" ? "desde muy alto" : "💥"}`}); }
+  else if (e.t === "muere") { const q = J.gente.get(e.quien), k = J.gente.get(e.de), p = yoDe(J); if (q) q.vivo = false; const P = J.partida, punto = P.modo === "duelo" ? P.fase === "juego" && e.partida === P.id && P.lista.includes(J.tk) && P.lista.includes(e.quien) : e.de === J.tk; if (punto && e.quien !== J.tk && p && CON_VEHICULO.includes(e.arma) && e.partida === J.partida.id && !aliado(J, e.quien)) { J.bajasV++; if (J.bajasV >= NUKE.bajas) { J.bajasV -= NUKE.bajas; J.nukes++; J.avisar({t: "aviso", txt: "☢️ ¡BOMBA ATÓMICA LISTA! Apunta y presiona N"}); J.avisar({t: "sirena"}); } else J.avisar({t: "aviso", txt: `🚗 Bajas con vehículo: ${J.bajasV}/${NUKE.bajas}`}); }
+    if (punto && e.quien !== J.tk && p && !aliado(J, e.quien)) { p.bajas++; if (P.modo === "duelo" && !(J.renueva > 0)) J.renueva = ESPERA; J.avisar({t: "baja", q}); if (P.modo === "tac") { J.creditos = Math.min(TAC.tope, J.creditos + TAC.baja); J.ult++; } } J.avisar({t: "noticia", txt: k && k !== q ? `${k.nombre} eliminó a ${q?.nombre || "alguien"} ${ARMAS[e.arma]?.i || ""}` : `${q?.nombre || "Alguien"} cayó ${e.arma === "tormenta" ? "en la tormenta 🌀" : e.arma === "caida" ? "desde muy alto" : "💥"}`}); }
 }
 const CAMPOS = ["x", "y", "z", "vx", "vz", "yaw", "pitch", "vida", "escudo", "partida", "bajas", "rz", "entro", "carro", "asiento", "eq", "ag", "vy"];
 const estado = p => ({e: p.paraca ? 2 : p.libre ? 1 : 0, z: p.desliza > 0 ? 1 : 0, m: p.carro >= 0 && p.asiento === 0 && p.cd || undefined, k: p.conCig, s: p.conVape, n: p.nombre, c: p.color, v: p.vivo, a: p.aire, g: p.agachado, w: p.arma, d: CAMPOS.map(k => Math.round(p[k] * 100) / 100)});
@@ -1291,6 +1335,8 @@ function avisar(a) {
   if (a.t === "revivido") { panel = ""; grande = ["👼 ¡Te resucitaron!", Date.now() + 2000]; [523, 784, 1047].forEach((f, i) => tono(f, f, .2, .1, "sine", i * .1)); return; }
   if (a.t === "onda") { const v = a.ajeno ? volumen(a.x, a.z) : .9; tono(190, 35, .45, v * .35, "sine"); ruido(800, .4, v); if (a.w === "mazo") tono(900, 1700, .25, v * .12, "triangle"); hechos.push(a); return; }
   if (a.t === "desliza") { ruido(1100, .75, .45); return; }
+  if (a.t === "sirena") { for (let i = 0; i < 4; i++) setTimeout(() => { tono(420, 880, .55, .16, "sawtooth"); }, i * 700); return; }
+  if (a.t === "hongo") { ruido(260, 3.5, 2.5); tono(80, 18, 3, .6, "triangle"); const f = $("flash"); f.style.transition = "none"; f.style.opacity = 1; setTimeout(() => { f.style.transition = "opacity 2.6s"; f.style.opacity = 0; }, 160); hechos.push(a); return; }
   if (a.t === "fijado") { tono(1450, 1450, .08, .16, "square"); setTimeout(() => tono(1850, 1850, .16, .16, "square"), 110); return; }
   if (a.t === "canonazo") { ruido(380, .8, 1.4); tono(95, 30, .5, .35, "triangle"); hechos.push(a); return; }
   if (a.t === "tiro" && (a.w === "canon" || a.w === "metralla")) { ruido(1500, .12, (a.ajeno ? volumen(a.a[0], a.a[2]) : .7)); hechos.push(a); return; }
@@ -1342,10 +1388,11 @@ function pulsar(a) {
 }
 const capturar = () => { try { $("c").requestPointerLock()?.catch?.(() => {}); } catch {} };
 document.addEventListener("click", e => { const a = e.target.closest?.("[data-a]")?.dataset.a; if (a) pulsar(a); });
-const TECLAS = "<table>" + [["W A S D", "Moverse"], ["Mayús", "Correr"], ["Espacio", "Saltar · saltar del bus · abrir planeador"], ["Ctrl o G", "Agacharse (un toque) · corriendo: deslizarse"], ["Ratón", "Mirar"], ["Clic izquierdo", "Disparar · picar · usar curación · construir"], ["Clic derecho", "Apuntar · en construcción cambia el material"], ["1 a 5 · rueda", "Armas y objetos"], ["F", "Pico"], ["R", "Recargar"], ["E", "Recoger, abrir cofres, subir y bajar del carro"], ["En carro", "W A S D conducir · Mayús turbo · Espacio freno de mano · V mirar al frente"], ["Aviones y caza", "W acelerar · A D girar · Espacio subir · C bajar (sin soltar: vuelta de 360°) · Z X tonel · clic cañón · caza: clic derecho misil · E saltar"], ["Tanque y blindado", "El primero conduce, el segundo es artillero · clic dispara · tanque: el conductor usa el cañón y el artillero la metralleta · deja la mira sobre un vehículo para fijarlo y el obús lo persigue"], ["RPG guiado", "El cohete sigue tu mira hasta que explota"], ["Paracaídas", "Llévalo en el inventario · Espacio en el aire para abrir o cortar"], ["Francotirador", "Clic derecho mira · rueda cambia el zoom · Mayús aguanta la respiración"], ["Martillos", "Clic golpea y lanza al rival · clic derecho sales volando"], ["Q", "Modo construcción"], ["Z · X · C · V", "Pared · piso · rampa · techo"], ["M", "Mapa"], ["Tab o I", "Inventario"], ["B", "Bailar"], ["T", "Vapear (accesorio)"], ["Y", "Fumar cigarro (marea la cámara)"], ["Esc", "Soltar el ratón"]].map(([k, t]) => `<tr><td><kbd>${k}</kbd></td><td>${t}</td></tr>`).join("") + "</table><p><b>Táctico:</b> 1 · 2 · 3 armas · C Q E X habilidades · F (mantener) plantar y desactivar · B tienda · Ctrl o Z agacharse · Mayús caminar sin ruido · G soltar · Tab marcador</p><p style='opacity:.8'>Si el ratón no se atrapa, arrastra con el botón izquierdo para mirar (clic sin arrastrar dispara). Las flechas también giran.</p>";
+const TECLAS = "<table>" + [["W A S D", "Moverse"], ["Mayús", "Correr"], ["Espacio", "Saltar · saltar del bus · abrir planeador"], ["Ctrl o G", "Agacharse (un toque) · corriendo: deslizarse"], ["Ratón", "Mirar"], ["Clic izquierdo", "Disparar · picar · usar curación · construir"], ["Clic derecho", "Apuntar · en construcción cambia el material"], ["1 a 5 · rueda", "Armas y objetos"], ["F", "Pico"], ["R", "Recargar"], ["E", "Recoger, abrir cofres, subir y bajar del carro"], ["En carro", "W A S D conducir · Mayús turbo · Espacio freno de mano · V mirar al frente"], ["Aviones y caza", "W acelerar · A D girar · Espacio subir · C bajar (sin soltar: vuelta de 360°) · Z X tonel · clic cañón · caza: clic derecho misil · E saltar"], ["Tanque y blindado", "El primero conduce, el segundo es artillero · clic dispara · tanque: el conductor usa el cañón y el artillero la metralleta · deja la mira sobre un vehículo para fijarlo y el obús lo persigue"], ["RPG guiado", "El cohete sigue tu mira hasta que explota"], ["Kamikaze", "Estréllate con una nave y explota: mata a quien esté cerca, amigos y tú incluidos · helicóptero: Mayús + C para caer en picada"], ["N", "Bomba atómica (se gana con 3 bajas usando vehículos): apunta y suéltala"], ["Paracaídas", "Llévalo en el inventario · Espacio en el aire para abrir o cortar"], ["Francotirador", "Clic derecho mira · rueda cambia el zoom · Mayús aguanta la respiración"], ["Martillos", "Clic golpea y lanza al rival · clic derecho sales volando"], ["Q", "Modo construcción"], ["Z · X · C · V", "Pared · piso · rampa · techo"], ["M", "Mapa"], ["Tab o I", "Inventario"], ["B", "Bailar"], ["T", "Vapear (accesorio)"], ["Y", "Fumar cigarro (marea la cámara)"], ["Esc", "Soltar el ratón"]].map(([k, t]) => `<tr><td><kbd>${k}</kbd></td><td>${t}</td></tr>`).join("") + "</table><p><b>Táctico:</b> 1 · 2 · 3 armas · C Q E X habilidades · F (mantener) plantar y desactivar · B tienda · Ctrl o Z agacharse · Mayús caminar sin ruido · G soltar · Tab marcador</p><p style='opacity:.8'>Si el ratón no se atrapa, arrastra con el botón izquierdo para mirar (clic sin arrastrar dispara). Las flechas también giran.</p>";
 function tecla(k, e) {
   const p = yoDe(J);
   if (k === "m") { mapaGrande = !mapaGrande; return; }
+  if (k === "n" && J.nukes > 0) { lanzarNuke(J); return; }
   if (esTac(J) && J.partida.fase === "juego" && !espectando(J) && teclaTac(k, e)) return;
   if (k === "tab" || k === "i") { e.preventDefault(); panel = panel ? "" : "inv"; if (panel) document.exitPointerLock?.(); else capturar(); return; }
   if (espectando(J)) { if (k === "a" || k === "arrowleft") cambiarVisto(-1); else if (k === "d" || k === "arrowright" || k === " ") cambiarVisto(1); else if (k === "v") pulsar("vista"); else if (k === "h") pulsar("limpio"); return; }
@@ -1421,7 +1468,13 @@ function mirilla() {
   $("hud").classList.toggle("enmira", ver);
   if (ver) { const m = vista?.distancia?.() ?? 0; $("dist").textContent = m < 480 ? Math.round(m) + " m" : "--- m"; $("aumento").textContent = ["4×", "8×", "14×"][J.zoomN]; }
 }
+function avisoNuke() {
+  const p = yoDe(J), el = $("nuke"), dentro = J.unido && J.partida.fase === "juego" && !panel, b = dentro && J.bombas?.[0];
+  const html = b ? (() => { const d = p ? Math.hypot(p.x - b.x, p.z - b.z) : 999; return `☢️ BOMBA ATÓMICA en ${Math.ceil(NUKE.cuenta - b.t)} s · ${p?.vivo && d < NUKE.radio * 1.4 ? `¡HUYE! sal ${Math.ceil(NUKE.radio * 1.4 - d)} m más` : "estás fuera del alcance"}`; })() : dentro && p?.vivo && J.nukes > 0 ? "☢️ BOMBA ATÓMICA LISTA · apunta y presiona N" : dentro && p?.vivo && J.bajasV > 0 ? `🚗 bajas con vehículo ${J.bajasV}/${NUKE.bajas} ☢️` : "";
+  el.hidden = !html; if (el.innerHTML !== html) el.innerHTML = html; el.classList.toggle("alarma", !!b);
+}
 function pantallas() {
+  avisoNuke();
   const P = J.partida, p = yoDe(J), b = (a, t, c = "", off = false) => `<button class="${c}" data-a="${a}" ${off ? "disabled" : ""}>${t}</button>`;
   let v = "";
   const lista = unidos(J), jefe = administrador(J);
@@ -1505,6 +1558,7 @@ function minimapa(s, centro) {
     for (const z of J.W.zonas || []) if (z.t === "humo" || z.t === "lento" || z.t === "orbital") { g.fillStyle = z.t === "humo" ? "#c8d4e0bb" : z.t === "lento" ? "#40c8ff77" : "#ff802088"; g.beginPath(); g.arc(X(z.x), X(z.z), (z.r || 3.8) * k, 0, 7); g.fill(); } }
   if (!arena) { for (const a of J.W.aeropuertos || []) { g.fillStyle = "#5a5f68cc"; g.fillRect(X(a.x - a.w / 2), X(a.z - a.d / 2), a.w * k, a.d * k); g.font = "30px system-ui"; g.fillStyle = "#fff"; g.fillText(a.t === "avion" ? "✈️" : a.t === "helicoptero" ? "🚁" : a.t === "base" ? "🪖" : "🛸", X(a.x), X(a.z) + 11); } }
   if (!arena && conMedallas(J)) { g.textAlign = "center"; g.font = "28px system-ui"; for (const c of J.W.camiones || []) { g.fillStyle = "#1fae5acc"; g.fillRect(X(c.x) - 15, X(c.z) - 15, 30, 30); g.fillStyle = "#fff"; g.fillText("🚑", X(c.x), X(c.z) + 10); } for (const it of J.W.items.values()) if (it.k === "medalla" && aliado(J, it.de)) g.fillText("🎖️", X(it.x), X(it.z) + 10); }
+  for (const b of J.bombas || []) { g.beginPath(); g.arc(X(b.x), X(b.z), NUKE.radio * k, 0, 7); g.fillStyle = "#ff1a1055"; g.fill(); g.lineWidth = 4; g.strokeStyle = "#ff2a1a"; g.stroke(); g.fillStyle = "#fff"; g.font = "30px system-ui"; g.textAlign = "center"; g.fillText("☢️", X(b.x), X(b.z) + 10); }
   const ahora = performance.now(), giro = ahora / 450;           // barrido del radar y puntos rojos
   g.fillStyle = "#9dffb055"; g.beginPath(); g.moveTo(X(p.x), X(p.z)); g.arc(X(p.x), X(p.z), 150, giro, giro + .55); g.closePath(); g.fill();
   const tam = mapaGrande ? .7 : 1.6;
@@ -1621,7 +1675,7 @@ async function graficos() {
   const cubo = new T.BoxGeometry(1, 1, 1), esfera = new T.SphereGeometry(1, 28, 20), cono = new T.ConeGeometry(1, 1, 9), roca = new T.DodecahedronGeometry(1), cil = new T.CylinderGeometry(1, 1, 1, 14);
   const malla = (g, m, x, y, z, sx, sy, sz, padre = escena) => { const o = new T.Mesh(g, m); o.position.set(x, y, z); o.scale.set(sx, sy, sz); o.castShadow = o.receiveShadow = true; padre.add(o); return o; };
   const letrero = (txt, color = "#fff", ancho = 4) => { const c = document.createElement("canvas"); c.width = 512; c.height = 96; const g = c.getContext("2d"); g.font = "900 56px system-ui"; g.textAlign = "center"; g.lineWidth = 12; g.strokeStyle = "#000b"; g.strokeText(txt, 256, 68, 500); g.fillStyle = color; g.fillText(txt, 256, 68, 500); const s = new T.Sprite(new T.SpriteMaterial({map: new T.CanvasTexture(c), transparent: true, depthWrite: false})); s.scale.set(ancho, ancho * 96 / 512, 1); return s; };
-  let mundo = null, W = null, vZonas = new Map(), vBarreras = null, vBomba = null, vCarros = [], vCajas = new Map(), vProps = new Map(), vItems = new Map(), vCofres = new Map(), gente = new Map(), efectos = [], vProy = [], culatazo = 0, temblor = 0, reloj = 0, nave = null; const marcas = new Map(); let moto = null, cuadro = null;
+  let mundo = null, W = null, vZonas = new Map(), vBarreras = null, vBomba = null, vCarros = [], vCajas = new Map(), vProps = new Map(), vItems = new Map(), vCofres = new Map(), gente = new Map(), efectos = [], vProy = [], culatazo = 0, temblor = 0, reloj = 0, nave = null; const marcas = new Map(); let moto = null, cuadro = null, cambioVisto = 0; const caidas = [], hongos = [];
   function construirMundo() {
     if (mundo) escena.remove(mundo);
     mundo = new T.Group(); escena.add(mundo); W = J.W; vCajas = new Map(); vProps = new Map(); vItems = new Map(); vCofres = new Map();
@@ -1633,6 +1687,7 @@ async function graficos() {
     for (const a of W.aeropuertos || []) { const s = letrero(a.n, "#9fe0ff", 16); s.position.set(a.x, 19, a.z); mundo.add(s); }
     for (const [n, x, z] of W.arena ? [] : LUGARES) { const s = letrero(n, "#ffe45e", 16); s.position.set(x, n === "REDONDEL" ? 17 : 17, z); mundo.add(s); }
     for (const c of W.camiones || []) mundo.add(camion(c));
+    for (const k of W.crateres || []) for (const [f, color, op, y] of [[.95, 0x2a211c, .72, .07], [.55, 0x140f0c, .8, .085], [.18, 0xff6a14, .55, .1]]) { const m = new T.Mesh(new T.CircleGeometry(k.r * f, 56), new T.MeshBasicMaterial({color, transparent: true, opacity: op, depthWrite: false})); m.rotation.x = -Math.PI / 2; m.position.set(k.x, y, k.z); mundo.add(m); }
     vCarros = (W.carros || []).map(c => { const v = arte.vehiculo(c.tipo, c.color); v.g.position.set(c.x, c.y, c.z); v.g.rotation.y = c.yaw; mundo.add(v.g); v.rodado = 0; v.polvo = 0; v.gira = 0; return v; });
     vZonas = new Map(); vBarreras = null; vBomba = null;
     if (W.tac) {
@@ -1669,6 +1724,31 @@ async function graficos() {
   function recuadro() {                                        // esquinas del blanco fijado
     const lienzos = ["#ffe45e", "#ff3a2a"].map(color => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"); for (const [ancho, tinta] of [[16, "#000a"], [9, color]]) { g.strokeStyle = tinta; g.lineWidth = ancho; for (const [x, y, a, b] of [[10, 10, 1, 1], [118, 10, -1, 1], [10, 118, 1, -1], [118, 118, -1, -1]]) { g.beginPath(); g.moveTo(x + a * 30, y); g.lineTo(x, y); g.lineTo(x, y + b * 30); g.stroke(); } } if (color === "#ff3a2a") { g.fillStyle = color; g.beginPath(); g.arc(64, 64, 7, 0, 7); g.fill(); } return Object.assign(new T.CanvasTexture(c), {colorSpace: T.SRGBColorSpace}); });
     const s = new T.Sprite(new T.SpriteMaterial({map: lienzos[0], transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false, fog: false, toneMapped: false})); s.renderOrder = 30; s.userData.l = lienzos; return s;
+  }
+  function bombaNuclear() {                                     // la bomba cayendo y la zona marcada en el suelo
+    const g = new T.Group(), b = new T.Group(); g.add(b); const gris = mat(0x4a5560), amarillo = mat(0xffd21f, 0x4a3a00), negro = mat(0x15161a);
+    malla(esfera, gris, 0, 0, 0, 2.2, 3.8, 2.2, b); malla(cil, amarillo, 0, .6, 0, 2.28, .7, 2.28, b); malla(cil, negro, 0, -.5, 0, 2.26, .35, 2.26, b); malla(cono, gris, 0, 4.3, 0, 1.3, 2, 1.3, b); for (let i = 0; i < 4; i++) { const a = malla(cubo, amarillo, Math.cos(i * 1.571) * 1.5, 4.9, Math.sin(i * 1.571) * 1.5, 2, 1.8, .18, b); a.rotation.y = -i * 1.571; }
+    const aro = new T.Mesh(new T.RingGeometry(NUKE.radio - 1.4, NUKE.radio, 90), new T.MeshBasicMaterial({color: 0xff2a1a, transparent: true, opacity: .8, depthWrite: false, side: T.DoubleSide})); aro.rotation.x = -Math.PI / 2; aro.position.y = .2; g.add(aro);
+    const luz = new T.Mesh(new T.CylinderGeometry(1.2, 1.2, 160, 20, 1, true), new T.MeshBasicMaterial({color: 0xff3020, transparent: true, opacity: .2, depthWrite: false, side: T.DoubleSide, fog: false})); luz.position.y = 80; g.add(luz);
+    g.userData = {b, aro}; return g;
+  }
+  function hongo(x, z) {                                        // la nube en forma de hongo
+    const g = new T.Group(); g.position.set(x, 0, z); const bolas = [], nuevo = (color, brillo) => new T.MeshBasicMaterial({color, transparent: true, opacity: brillo, depthWrite: false, fog: false});
+    const pon = (r, y, rad, color, op, tipo) => { const m = malla(esfera, nuevo(color, op), 0, y, 0, rad, rad, rad, g); m.castShadow = false; bolas.push({m, r, y, rad, op, tipo, a: Math.random() * 6.28}); };
+    pon(0, 6, 22, 0xfff0b0, .95, "fuego"); pon(0, 10, 34, 0xff8a20, .6, "fuego");
+    for (let i = 0; i < 12; i++) pon(3, 5 + i * 4.6, 7 - Math.abs(i - 5) * .35, i % 2 ? 0x8a5a3a : 0xc8702a, .85, "tallo");
+    for (let i = 0; i < 26; i++) { const r = i < 18 ? 22 : 10; pon(r, 62 + (i % 3) * 4 + (i < 18 ? 0 : 9), 12 + (i % 4) * 2, [0xd8601c, 0x9a4a28, 0xffa030, 0x6a4a40][i % 4], .88, "copa"); }
+    const onda = new T.Mesh(new T.RingGeometry(.9, 1, 90), nuevo(0xfff4d8, .9)); onda.rotation.x = -Math.PI / 2; onda.position.y = 1.2; g.add(onda); return {g, bolas, onda, t: 0};
+  }
+  function nucleares(dt) {
+    const l = J.bombas || [];
+    while (caidas.length < l.length) { const g = bombaNuclear(); escena.add(g); caidas.push(g); }
+    caidas.forEach((g, i) => { const b = l[i]; g.visible = !!b; if (!b) return; g.position.set(b.x, 0, b.z); const k = b.t / NUKE.cuenta; g.userData.b.position.y = 3 + 150 * (1 - k * k); g.userData.b.rotation.y = reloj * 2; g.userData.aro.material.opacity = .45 + .45 * Math.abs(Math.sin(reloj * (3 + k * 9))); });
+    for (let i = hongos.length - 1; i >= 0; i--) { const h = hongos[i]; h.t += dt; if (h.t > 13) { escena.remove(h.g); hongos.splice(i, 1); continue; }
+      const sube = 1 - Math.exp(-h.t * .75), apaga = Math.max(0, 1 - Math.max(0, h.t - 7) / 6);
+      for (const q of h.bolas) { if (q.tipo === "fuego") { const s = q.rad * (.3 + sube * 1.5); q.m.scale.setScalar(s); q.m.position.y = q.y + sube * 6; q.m.material.opacity = q.op * Math.max(0, 1 - h.t / 3); }
+        else { const r = q.r * (.2 + sube), a = q.a + h.t * .12; q.m.position.set(Math.cos(a) * r, q.y * (.15 + .85 * sube) + h.t * 1.1, Math.sin(a) * r); q.m.scale.setScalar(q.rad * (.3 + .75 * sube + h.t * .025)); q.m.material.opacity = q.op * apaga; } }
+      const o = 4 + h.t * 62; h.onda.scale.set(o, o, 1); h.onda.material.opacity = Math.max(0, .85 - h.t / 3); }
   }
   function modeloArma(t, rz) { if (t === "rpg") { const g = new T.Group(); const q = (m, x, y, z, sx, sy, sz) => malla(arte.redondo(sx, sy, sz), m, x, y, z, 1, 1, 1, g); q(mat(0x4a5a34), 0, .04, .3, .17, .17, 1.15); q(mat(0x24262c), 0, -.13, .22, .08, .2, .1); q(mat(0x24262c), 0, -.12, .52, .07, .18, .08); q(mat(0x24262c), .1, .16, .34, .06, .1, .22); q(mat(0x7fe0ff, 0x1a7088), .1, .18, .47, .04, .05, .02); const c = malla(cono, mat(0xc8442a), 0, .04, 1.04, .15, .36, .15, g); c.rotation.x = Math.PI / 2; q(mat(0x6b4a2a), 0, .04, -.3, .22, .22, .14); return g; }
     if (t === "paracaidas") { const g = new T.Group(); malla(arte.redondo(.36, .42, .22), mat(0xe8701c), 0, 0, .14, 1, 1, 1, g); malla(arte.redondo(.38, .06, .24), mat(0x2a2220), 0, .08, .14, 1, 1, 1, g); malla(arte.redondo(.06, .44, .25), mat(0x2a2220), 0, 0, .14, 1, 1, 1, g); return g; }
@@ -1718,6 +1798,7 @@ async function graficos() {
   const api = {
     reiniciar() { W = null; for (const o of gente.values()) escena.remove(o.g); gente.clear(); },
     retroceso() { culatazo = 1; },
+    estallar(x, z) { const h = hongo(x, z); escena.add(h.g); hongos.push(h); },
     retrato(x, y, z, a, b, c) { cam.position.set(x, y, z); cam.lookAt(a, b, c); cam.fov = 40; cam.updateProjectionMatrix(); sol.position.set(a + 20, 60, c + 25); sol.target.position.set(a, 0, c); r.render(escena, cam); api.fijo = true; },
     distancia() { cam.getWorldDirection(dirCam); const o = [cam.position.x, cam.position.y, cam.position.z], d = [dirCam.x, dirCam.y, dirCam.z], m = rayoMundo(J.W, o, d, 500), g = rayoGente(J, o, d, m.dist); return g.quien ? g.dist : m.dist; },
     apunte() { const p = yoDe(J); if (!p) return null; cam.getWorldDirection(dirCam); const adel = Math.max(0, (p.x - cam.position.x) * dirCam.x + (p.y + 1.4 - cam.position.y) * dirCam.y + (p.z - cam.position.z) * dirCam.z); return {o: [cam.position.x + dirCam.x * adel, cam.position.y + dirCam.y * adel, cam.position.z + dirCam.z * adel], d: [dirCam.x, dirCam.y, dirCam.z]}; },
@@ -1727,7 +1808,7 @@ async function graficos() {
       if (calidad !== graficosAltos) ajustarCalidad(graficosAltos);
       if (!prueba && graficosAltos && !calidadElegida && jugando(J)) { lentos = Math.max(0, lentos + (dt > .045 ? dt : -dt)); if (lentos > 4) { graficosAltos = false; grande = ["Gráficos bajados para que vaya fluido", Date.now() + 3000]; htmlV = ""; } }   // equipo lento
       const w = lienzo.clientWidth, h = lienzo.clientHeight; if (lienzo.width !== Math.floor(w * r.getPixelRatio()) || lienzo.height !== Math.floor(h * r.getPixelRatio())) { r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
-      if (W !== J.W) construirMundo();
+      if (W !== J.W || (J.W.cambio || 0) !== cambioVisto) { cambioVisto = J.W.cambio || 0; construirMundo(); }
       const P = J.partida, activa = P.fase !== "sala", p = yoDe(J);
       for (const [id, g] of vProps) { const q = W.props.get(id); if (!q) { chispa(g.position.x, 1.5, g.position.z, 0x8a6a3a, 14, 8); mundo.remove(g); vProps.delete(id); } }
       for (const [id, o] of W.obras) if (!vCajas.has(id)) { const g = new T.Group(); mundo.add(g); const m = new T.MeshStandardMaterial({color: MATS[o.mat].color, roughness: .8}); for (const c of o.cajas) { const q = malla(cubo, m, (c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2, (c.z0 + c.z1) / 2, c.x1 - c.x0, c.y1 - c.y0, c.z1 - c.z0, g); const l = new T.LineSegments(new T.EdgesGeometry(cubo), new T.LineBasicMaterial({color: 0x2a1a0a})); q.add(l); } vCajas.set(id, {g, m, o, t: 0}); }
@@ -1824,11 +1905,13 @@ async function graficos() {
       const s = br ? tormenta(P.semilla, P.t) : null; muro.visible = !!s; if (s) { muro.position.x = s.x; muro.position.z = s.z; muro.scale.set(Math.max(.5, s.r), 1, Math.max(.5, s.r)); muro.material.opacity = (s.r > 180 ? .1 : .26) + .04 * Math.sin(reloj * 2); }
       while (vProy.length < J.proy.length) { const g = new T.Group(); escena.add(g); vProy.push(g); }
       vProy.forEach((g, i) => { const b = J.proy[i]; g.visible = !!b; if (!b) return; if (g.userData.w !== b.w) { g.clear(); g.userData.w = b.w; if (ARMAS[b.w].cohete) { g.scale.setScalar(b.w === "misil" ? 1.5 : 1); const c = malla(cil, mat(0xd6dce0), 0, 0, 0, .14, .8, .14, g); c.rotation.x = Math.PI / 2; malla(cono, mat(0xd6322e), 0, 0, .55, .15, .3, .15, g).rotation.x = Math.PI / 2; } else malla(esfera, mat(b.w === "impulso" ? 0x7fe0ff : 0x4a7a3a, b.w === "impulso" ? 0x1880b0 : 0), 0, 0, 0, .18, .2, .18, g); } g.position.set(b.x, b.y, b.z); if (ARMAS[b.w].cohete) { g.lookAt(b.x + b.vx, b.y + b.vy, b.z + b.vz); chispa(b.x, b.y, b.z, 0xffa030, 1, 1.5); } else g.rotation.x += dt * 12; });
+      nucleares(dt);
       for (const a of hechos.splice(0)) {
+        if (a.t === "hongo") { const h = hongo(a.x, a.z); escena.add(h.g); hongos.push(h); temblor = 1.4; continue; }
         if (a.t === "tiro") { for (const f of a.b) { const o = a.a, d = [f[0] - o[0], f[1] - o[1], f[2] - o[2]], l = Math.hypot(...d) || 1; trazo([o[0] + d[0] / l, o[1] - .2 + d[1] / l, o[2] + d[2] / l], f); chispa(...f, 0xffe9a0, 2, 3); } chispa(a.a[0], a.a[1] - .15, a.a[2], 0xffb030, 2, 1.5); const o = J.gente.get(a.quien); if (o) o.golpe = 9; }
         else if (a.t === "canonazo") { chispa(...a.a, 0xffb030, 14, 5); chispa(...a.a, 0x77787e, 10, 3); temblor = Math.max(temblor, .22); }
         else if (a.t === "boom" && ARMAS[a.w].empuja) { const f = malla(esfera, new T.MeshBasicMaterial({color: 0x7fe0ff, transparent: true, depthWrite: false}), a.x, a.y, a.z, .5, .5, .5); efectos.push({m: f, t: .35, bola: ARMAS[a.w].radio}); chispa(a.x, a.y, a.z, 0xbff4ff, 24, 12); }
-        else if (a.t === "boom") { chispa(a.x, a.y, a.z, 0xff8a20, 34, 15); chispa(a.x, a.y, a.z, 0x555560, 20, 8); const f = malla(esfera, new T.MeshBasicMaterial({color: 0xffc040, transparent: true, depthWrite: false}), a.x, a.y, a.z, .5, .5, .5); efectos.push({m: f, t: .35, bola: ARMAS[a.w].radio}); if (p && Math.hypot(a.x - p.x, a.z - p.z) < 18) temblor = .5; }
+        else if (a.t === "boom") { if (a.w === "kamikaze") { for (let i = 0; i < 5; i++) { chispa(a.x + (Math.random() - .5) * 8, a.y + Math.random() * 4, a.z + (Math.random() - .5) * 8, i % 2 ? 0xffc040 : 0x33333a, 30, 18); } temblor = .8; } chispa(a.x, a.y, a.z, 0xff8a20, 34, 15); chispa(a.x, a.y, a.z, 0x555560, 20, 8); const f = malla(esfera, new T.MeshBasicMaterial({color: 0xffc040, transparent: true, depthWrite: false}), a.x, a.y, a.z, .5, .5, .5); efectos.push({m: f, t: .35, bola: ARMAS[a.w].radio}); if (p && Math.hypot(a.x - p.x, a.z - p.z) < 18) temblor = .5; }
         else if (a.t === "acierto") numero(String(a.d), a.p.x, a.p.y + 2.2, a.p.z, a.cabeza ? "#ffd23f" : "#fff");
         else if (a.t === "estallido") { const f = malla(esfera, new T.MeshBasicMaterial({color: 0xffffff, transparent: true, depthWrite: false}), a.x, a.y, a.z, .5, .5, .5); efectos.push({m: f, t: .35, bola: 3}); }
         else if (a.t === "detona") { const f = malla(esfera, new T.MeshBasicMaterial({color: 0xff7a20, transparent: true, depthWrite: false}), a.x, a.y, a.z, .5, .5, .5); efectos.push({m: f, t: .35, bola: 16}); chispa(a.x, a.y + 1, a.z, 0xffb040, 60, 22); temblor = .8; }
@@ -2156,6 +2239,43 @@ if (prueba) {
     montar(); Object.assign(avion, {x: -30, y: 34, z: 100, vx: 30, vz: 0, hp: 600, quitado: false, base: [-30, 100, 0]}); const vuela = dt => { avion.x += 30 * dt; avion.vx = 30; avion.y = 34; }; correr(.8, dt => { vuela(dt); mirarA(avion); }); ok("tambien fija aeronaves en el aire", X.fijando?.listo && X.fijando.i === avion.i); disparar(X, X.mira.o, X.mira.d, false); correr(2, vuela); ok("y las alcanza (vida " + Math.round(avion.hp) + ")", avion.quitado || avion.hp <= 0);
     montar(); Object.assign(blanco, {x: 0, y: 0, z: 80, vx: 0, hp: 400, quitado: false}); const muro = {x0: -8, x1: 8, y0: 0, y1: 9, z0: 55, z1: 56, color: 0}; W.cajas.push(muro); indexar(W, muro); mirarA(blanco); correr(1); ok("detras de una pared no se fija", !X.fijando); quitarCaja(W, muro);
     mirarA(blanco); correr(.7); X.mira = {o: [0, 4.5, 22], d: [.95, 0, .31]}; correr(.2); ok("si apartas mucho la mira se pierde", !X.fijando); }
+  { const colas = {}, mk = tk => crearJuego(tk, m => { for (const k in colas) if (k !== tk) colas[k].push(JSON.parse(JSON.stringify({o: tk, r: "esc", ...m}))); }, () => {});
+    const L = ["k1", "k2", "k3", "k4"].map(tk => { colas[tk] = []; return mk(tk); }), [P1, F1, E1, E2] = L; L.forEach((X, i) => { unirse(X, "k" + i, i, "esc"); yoDe(X).entro = 900 + i; }); [0, 0, 1, 1].forEach((e, i) => yoDe(L[i]).eq = e);
+    const red = () => { for (const X of L) for (const Y of L) if (X !== Y) recibir(Y, JSON.parse(JSON.stringify({o: X.tk, r: "esc", j: estado(yoDe(X)), s: soyAdmin(X) ? resumen(X.partida) : undefined})), 1); for (const X of L) while (colas[X.tk].length) recibir(X, colas[X.tk].shift(), 1); };
+    red(); iniciar(P1); const av = (s, m = {}) => { for (let i = 0; i < s * 30; i++) { for (const X of L) { X.partida.t = 20; paso(X, m[X.tk] || nada, 1 / 30); } red(); } };
+    const poner = (X, x, z, y = 0) => Object.assign(yoDe(X), {x, y, z, vx: 0, vy: 0, vz: 0, aire: "", suelo: true, volando: false, libre: false, paraca: false, vivo: true, vida: 100, escudo: 100, carro: -1, cd: null});
+    av(.2); L.forEach((X, i) => { X.W.items.clear(); poner(X, -100 + i * 4, -100); }); av(.5);
+    const idx = (tipo, k = 0) => P1.W.carros.filter(c => c.tipo === tipo)[k].i, en = (X, i) => X.W.carros[i], todos = (i, o) => L.forEach(X => Object.assign(en(X, i), o));
+    const limpiar = (x0, z0, x1, z1) => L.forEach(X => { for (const c of [...X.W.cajas]) if (c.x1 > x0 && c.x0 < x1 && c.z1 > z0 && c.z0 < z1) quitarCaja(X.W, c); });
+    const campo = () => { limpiar(-40, 80, 40, 120); L.forEach(X => X.W.carros.forEach(c => { if (!c.base) c.quitado = true; })); };
+    const nueva = () => { P1.partida.fase = "sala"; red(); iniciar(P1); av(.2); L.forEach((X, i) => { X.W.items.clear(); poner(X, -100 + i * 4, -100); }); campo(); av(.5); };
+    campo();
+    const subirA = (tipo, k, o) => { const i = idx(tipo, k); todos(i, {quitado: false, vx: 0, vz: 0, vy: 0, vel: 0, aire: 0, pit: 0, rol: 0, tira: 0, ...o}); Object.assign(yoDe(P1), {carro: i, asiento: 0, vivo: true, vida: 100, escudo: 100, aire: "", partida: P1.partida.id}); sentar(yoDe(P1), en(P1, i)); yoDe(P1).cd = [o.x, o.y, o.z, o.yaw, 0, 0, 0, 0]; return i; };
+    // aterrizaje en la pista: sin explosion
+    const a0 = subirA("avion", 0, {x: -20, y: 7, z: 135, yaw: Math.PI / 2, aire: 30, pit: -.1}); av(1.6, {k1: {x: 0, z: -1, baja: true}}); ok("en la pista se puede aterrizar sin explotar (y " + en(P1, a0).y.toFixed(1) + ")", !en(P1, a0).quitado && yoDe(P1).vivo && en(P1, a0).y < .5);
+    // picada kamikaze sobre amigo y rival
+    yoDe(P1).carro = -1; yoDe(P1).cd = null; poner(F1, 3, 100); poner(E1, -3, 101); poner(E2, 70, 100); av(.6);
+    const a1 = subirA("avion", 1, {x: 0, y: 26, z: 78, yaw: 0, aire: 40, pit: -.7}); for (let i = 0; i < 60 && !en(P1, a1).quitado; i++) av(.1, {k1: {x: 0, z: 1, baja: true}}); av(.5);
+    ok("el avion kamikaze explota: mueren el rival, el amigo y el piloto; el lejano no", en(E1, a1).quitado && !yoDe(E1).vivo && !yoDe(F1).vivo && !yoDe(P1).vivo && yoDe(E2).vivo);
+    ok("el amigo no cuenta como baja (bajas con vehiculo " + P1.bajasV + ")", P1.bajasV === 1 && yoDe(P1).bajas === 1);
+    // caerle encima a alguien en vuelo rasante
+    nueva();
+    poner(P1, -60, 100); poner(F1, -80, 100); poner(E1, 0, 100, 6); yoDe(E1).suelo = false; red(); poner(E1, 0, 100, 6); yoDe(E1).suelo = false; red(); for (let i = 0; i < 30; i++) { Object.assign(P1.gente.get("k3"), {x: 0, y: 6, z: 100, meta: null}); }
+    const a2 = subirA("caza", 0, {x: 0, y: 5.6, z: 93, yaw: 0, aire: 40}); for (let i = 0; i < 10 && !en(P1, a2).quitado; i++) { P1.partida.t = 20; paso(P1, {x: 0, z: 1}, 1 / 30); } ok("chocar de frente contra alguien tambien hace explotar la nave", en(P1, a2).quitado);
+    nueva();
+    const h = idx("helicoptero"); poner(F1, 30, 30); poner(E1, 20, 100); poner(E2, 90, 90); av(.5); subirA("helicoptero", 0, {x: 20, y: 20, z: 100, yaw: 0}); av(1.6, {k1: {x: 0, z: 0, baja: true, correr: true}}); av(.4);
+    ok("helicoptero en picada con Mayus + C", en(P1, h).quitado && !yoDe(E1).vivo);
+    ok("el kamikaze cuenta como baja con vehiculo (" + P1.bajasV + ")", P1.bajasV === 1);
+    P1.bajasV = 2; P1.nukes = 0; poner(P1, -150, -150); poner(E1, -140, -150); av(.5); const m = {t: "muere", de: "k1", arma: "obus", quien: "k3", partida: P1.partida.id, r: P1.ronda}; evento(P1, m, "k3"); ok("tercera baja: bomba lista", P1.nukes === 1 && P1.bajasV === 0);
+    // la bomba atomica
+    nueva(); P1.nukes = 1;
+    L.forEach(X => { X.W.carros.forEach(c => Object.assign(c, {quitado: false, hp: CARROS[c.tipo].hp})); X.bombas = []; });
+    poner(P1, -150, -150); poner(F1, 70, -62); poner(E1, 80, -50); poner(E2, -120, 120); const tq = idx("tanque"); todos(tq, {x: 76, y: 0, z: -40}); Object.assign(yoDe(E1), {carro: tq, asiento: 0}); sentar(yoDe(E1), en(E1, tq)); yoDe(E1).cd = [76, 0, -40, 0, 0, 0]; av(.5);
+    const casas = P1.W.casas.length, lejos = P1.W.casas.filter(c => Math.hypot((c.x0 + c.x1) / 2 - 76, (c.z0 + c.z1) / 2 + 58) >= NUKE.radio).length; P1.mira = {o: [76, 60, -58], d: [0, -1, 0]};
+    ok("se suelta la bomba y todos la ven venir", lanzarNuke(P1) && P1.nukes === 0 && (red(), E2.bombas.length === 1 && F1.bombas.length === 1)); av(NUKE.cuenta - 1.5); ok("hay tiempo para huir", yoDe(F1).vivo && P1.W.casas.length === casas); av(2.5);
+    ok("explota todo: mueren amigo y rival (hasta dentro del tanque)", !yoDe(F1).vivo && !yoDe(E1).vivo && en(E2, tq).quitado);
+    ok("quien estaba lejos sobrevive", yoDe(E2).vivo && yoDe(P1).vivo);
+    ok("arrasa las casas (" + casas + " -> " + P1.W.casas.length + ") igual en todas las pantallas", P1.W.casas.length === lejos && lejos < casas && E2.W.casas.length === lejos && P1.W.cambio === 1 && P1.W.cajas.length === E2.W.cajas.length); }
   document.title = "PRUEBA " + res.join(" | ");
 }
 try { vista = await graficos(); }
@@ -2222,6 +2342,8 @@ if (prueba) {
       Object.assign(yoDe(J), {x: m.x - 30, y: 0, z: m.z - 30, aire: ""}); rival.x = 500; for (let i = 0; i < 3; i++) vista?.dibujar(.001);
       vista?.retrato?.(m.x + (lado ? .2 : 2.5), lado ? 1.25 : 1.55, m.z + (lado ? 3.4 : 2.3), m.x, .95, m.z); pantallas(); $("hud").hidden = true; }
     if (ver === "fijado") { const a = J.W.carros.find(c => c.tipo === "tanque"), b = J.W.carros.find(c => c.tipo === "blindado"); Object.assign(a, {x: 1.3, y: 0, z: -44, yaw: 0}); Object.assign(b, {x: 1.3, y: 0, z: -18, yaw: 1.2}); Object.assign(yoDe(J), {carro: a.i, asiento: 0, aire: "", yaw: 0, pitch: -.14}); sentar(yoDe(J), a); rival.x = 500; J.fijando = {i: b.i, t: 1, listo: true}; for (let i = 0; i < 12; i++) vista?.dibujar(.05); pantallas(); }
+    if (ver === "nuke") { Object.assign(yoDe(J), {x: -72, y: 22, z: 60, yaw: Math.PI, pitch: -.2, volando: true}); rival.x = 500; J.bombas = [{x: -66, z: -52, t: 8.6, de: J.tk}]; for (let i = 0; i < 6; i++) vista?.dibujar(.02); pantallas(); }
+    if (ver === "hongo") { Object.assign(yoDe(J), {x: -72, y: 55, z: 120, yaw: Math.PI, pitch: -.12, volando: true}); rival.x = 500; vista?.dibujar(.02); devastar(J.W, -66, -52, NUKE.radio); vista?.estallar?.(-66, -52); for (let i = 0; i < 60; i++) vista?.dibujar(.05); pantallas(); }
     if (ver === "caida") { Object.assign(yoDe(J), {x: -80, y: 30, z: -20, yaw: Math.PI, pitch: -.3, paraca: true}); Object.assign(rival, {x: -83, y: 31, z: -28, yaw: .8, libre: true, arma: "fusil"}); for (let i = 0; i < 12; i++) vista?.dibujar(.05); pantallas(); }
     if (ver === "desliza") { Object.assign(yoDe(J), {x: -72, y: 0, z: -34, yaw: Math.PI, pitch: -.14}); Object.assign(rival, {x: -69.8, z: -40, yaw: -1.9, arma: "fusil", agachado: true, desliza: 1}); Object.assign(yoDe(J), {agachado: true, desliza: 1}); J.obra = false; for (let i = 0; i < 12; i++) vista?.dibujar(.03); pantallas(); }
     if (ver === "bosque") { const au = J.W.carros[0]; Object.assign(yoDe(J), {x: au.x + 5, y: 0, z: au.z + 5, yaw: Math.atan2(-5, -5)}); Object.assign(rival, {x: au.x + 2.2, z: au.z + 4, yaw: .5, arma: "fusil"}); }
