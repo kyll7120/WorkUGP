@@ -26,8 +26,8 @@
   #aviso{left:50%;top:58%;transform:translateX(-50%);font-weight:800;background:#000a;border-radius:8px;padding:5px 12px;white-space:nowrap}
   #grande{left:0;right:0;top:20%;text-align:center;font:900 30px system-ui;color:#ffe45e}
   #arriba{left:8px;top:8px;font-weight:800;line-height:18px}
-  #noticias{left:8px;top:84px;font-size:12px;max-width:55%}
-  #mapa{position:absolute;right:8px;top:8px;width:150px;height:150px;border:2px solid #fff8;border-radius:8px;background:#2a6}
+  #noticias{left:8px;top:104px;font-size:12px;max-width:55%}
+  #mapa{position:absolute;right:8px;top:8px;width:min(200px,30vw);height:min(200px,30vw);border:2px solid #fff8;border-radius:8px;background:#2a6}
   #mapa.grande{right:50%;top:50%;width:min(90vw,90vh);height:min(90vw,90vh);transform:translate(50%,-50%);z-index:3}
   #usar{left:50%;top:64%;width:180px;margin-left:-90px;height:8px;background:#0009;border-radius:4px;overflow:hidden}#usar i{display:block;height:100%;background:#fff}
   #dano{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(circle,#0000 45%,#c00c)}
@@ -221,6 +221,10 @@ function limpiarControles(J) { Object.assign(J, {apuntando: false, baile: false,
 function cambiarSala(J, sala) {
   if (sala === J.sala) return;
   J.sala = sala; J.gente.clear(); J.partida = {fase: "sala", id: 0, t: 0, semilla: 1, lista: [], ganador: null, jefe: null}; J.clave = -1; J.proy = []; J.W = esDuelo(sala) ? crearArena() : crearMapa(1);
+}
+function radar(J) {                                            // los demas jugadores vivos, del mas cercano al mas lejano
+  const p = yoDe(J), P = J.partida;
+  return [...J.gente.values()].filter(o => o.tk !== J.tk && o.vivo && o.partida === P.id && P.lista.includes(o.tk) && o.aire !== "bus").map(o => ({o, d: Math.hypot(o.x - p.x, o.z - p.z)})).sort((a, b) => a.d - b.d);
 }
 const cuantos = (J, sala, ahora) => [...J.censo].filter(([k, v]) => k !== J.tk && v.r === sala && ahora - v.t < 6000).length + (J.unido && J.sala === sala ? 1 : 0);
 
@@ -620,6 +624,8 @@ function pantallas() {
   const reloj = n => Math.floor(n / 60) + ":" + String(Math.floor(n % 60)).padStart(2, "0");
   const rival = enDuelo ? J.gente.get(P.lista.find(k => k !== J.tk)) : null;
   $("arriba").innerHTML = enDuelo ? `⚔️ 1 VS 1 · a ${META}<br><span style="font-size:20px">Tú ${p.bajas} — ${rival?.bajas || 0} ${esc(rival?.nombre || "(práctica)")}</span>` : `👥 ${vivos} vivos &nbsp; 💀 ${p.bajas}<br>🌀 ${s.cerrando ? "La tormenta se cierra" : "Tormenta en"} ${reloj(s.queda)}<br>${Math.hypot(p.x - s.x, p.z - s.z) > s.r ? '<span style="color:#e6a0ff">⚠ ¡Estás en la tormenta!</span>' : ""}`;
+  const otros = p.vivo ? radar(J) : [];
+  if (otros.length) $("arriba").innerHTML += `<br><span style="color:#ff8a8a">📡 Más cercano: ${esc(otros[0].o.nombre)} a ${Math.round(otros[0].d)} m</span>`;
   $("noticias").innerHTML = noticias.filter(n => Date.now() - n[1] < 6000).map(n => esc(n[0])).join("<br>");
   $("tormenta").hidden = !(p.aire !== "bus" && Math.hypot(p.x - s.x, p.z - s.z) > s.r);
   $("vida").innerHTML = `<div class="barra"><i style="width:${p.escudo}%;background:#3aa8ff"></i><b>🛡️ ${Math.ceil(p.escudo)}</b></div><div class="barra"><i style="width:${Math.max(0, p.vida)}%;background:#3ecb52"></i><b>❤️ ${Math.max(0, Math.ceil(p.vida))}</b></div>`;
@@ -633,17 +639,28 @@ function pantallas() {
   $("aviso").hidden = !aviso; $("aviso").textContent = aviso;
   $("mira").hidden = !p.vivo || !!p.aire; $("mira").className = "h" + (J.obra ? " obra" : "");
   $("grande").textContent = Date.now() < grande[1] ? grande[0] : "";
-  $("mapa").hidden = enDuelo; if (!enDuelo) minimapa(s);
+  minimapa(s);
 }
 function minimapa(s) {
-  const c = $("mapa"), g = c.getContext("2d"), k = 600 / (MEDIO * 2), X = x => (x + MEDIO) * k, p = yoDe(J);
+  const c = $("mapa"), g = c.getContext("2d"), arena = J.W.arena, L = arena ? 30 : MEDIO, k = 600 / (L * 2), X = x => (x + L) * k, p = yoDe(J);
   c.className = mapaGrande ? "grande" : "";
   g.fillStyle = "#4f9a58"; g.fillRect(0, 0, 600, 600);
   g.fillStyle = "#b8a888"; for (const b of J.W.cajas) if (!b.prop && b.y0 < .5 && b.y1 > 1) g.fillRect(X(b.x0), X(b.z0), Math.max(2, (b.x1 - b.x0) * k), Math.max(2, (b.z1 - b.z0) * k));
-  g.fillStyle = "#fff"; g.font = "bold " + (mapaGrande ? 15 : 24) + "px system-ui"; g.textAlign = "center"; for (const [n, x, z] of LUGARES) g.fillText(mapaGrande ? n : n.split(" ")[0], X(x), X(z) - 8);
-  g.save(); g.beginPath(); g.rect(0, 0, 600, 600); g.moveTo(X(s.x) + s.r * k, X(s.z)); g.arc(X(s.x), X(s.z), s.r * k, 0, 7, true); g.fillStyle = "#7a2ad877"; g.fill(); g.restore();
-  g.lineWidth = 4; g.strokeStyle = "#fff"; g.beginPath(); g.arc(X(s.sig.x), X(s.sig.z), s.sig.r * k, 0, 7); g.stroke();
-  if (p.aire === "bus") { const q = ruta(J.partida.semilla); g.strokeStyle = "#ffe45e"; g.setLineDash([14, 10]); g.beginPath(); g.moveTo(X(q.x0), X(q.z0)); g.lineTo(X(q.x1), X(q.z1)); g.stroke(); g.setLineDash([]); }
+  g.fillStyle = "#fff"; g.font = "bold " + (mapaGrande ? 15 : 24) + "px system-ui"; g.textAlign = "center"; for (const [n, x, z] of arena ? [] : LUGARES) g.fillText(mapaGrande ? n : n.split(" ")[0], X(x), X(z) - 8);
+  if (!arena) { g.save(); g.beginPath(); g.rect(0, 0, 600, 600); g.moveTo(X(s.x) + s.r * k, X(s.z)); g.arc(X(s.x), X(s.z), s.r * k, 0, 7, true); g.fillStyle = "#7a2ad877"; g.fill(); g.restore();
+  g.lineWidth = 4; g.strokeStyle = "#fff"; g.beginPath(); g.arc(X(s.sig.x), X(s.sig.z), s.sig.r * k, 0, 7); g.stroke(); }
+  if (!arena && p.aire === "bus") { const q = ruta(J.partida.semilla); g.strokeStyle = "#ffe45e"; g.setLineDash([14, 10]); g.beginPath(); g.moveTo(X(q.x0), X(q.z0)); g.lineTo(X(q.x1), X(q.z1)); g.stroke(); g.setLineDash([]); }
+  const ahora = performance.now(), giro = ahora / 450;           // barrido del radar y puntos rojos
+  g.fillStyle = "#9dffb055"; g.beginPath(); g.moveTo(X(p.x), X(p.z)); g.arc(X(p.x), X(p.z), 150, giro, giro + .55); g.closePath(); g.fill();
+  const tam = mapaGrande ? .7 : 1.6;
+  for (const {o, d} of radar(J)) {
+    const x = X(o.x), z = X(o.z), onda = (ahora / 900) % 1;
+    g.strokeStyle = `rgba(255,60,60,${1 - onda})`; g.lineWidth = 3; g.beginPath(); g.arc(x, z, (9 + onda * 22) * tam, 0, 7); g.stroke();
+    g.save(); g.translate(x, z); g.rotate(-o.yaw); g.fillStyle = "#ff2d2d"; g.strokeStyle = "#fff"; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 15 * tam); g.lineTo(9 * tam, -8 * tam); g.lineTo(-9 * tam, -8 * tam); g.closePath(); g.stroke(); g.fill(); g.restore();
+    const alto = o.y - p.y > 2.5 ? " ▲" : p.y - o.y > 2.5 ? " ▼" : "";
+    g.font = "bold " + (mapaGrande ? 15 : 32) + "px system-ui"; g.fillStyle = "#fff"; g.strokeStyle = "#000"; g.lineWidth = 4;
+    const txt = (mapaGrande ? o.nombre + " " : "") + Math.round(d) + "m" + alto; g.strokeText(txt, x, z + 36 * tam); g.fillText(txt, x, z + 36 * tam);
+  }
   g.save(); g.translate(X(p.x), X(p.z)); g.rotate(-p.yaw); g.fillStyle = "#ffe45e"; g.strokeStyle = "#000"; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 16); g.lineTo(10, -10); g.lineTo(-10, -10); g.closePath(); g.stroke(); g.fill(); g.restore();
 }
 // ---------------------------------------------------------------- bucle
@@ -851,6 +868,8 @@ if (prueba) {
   avanza(13); A.baile = A.apuntando = A.obra = true; yoDe(A).agachado = true; iniciar(A); avanza(.5);
   ok("revancha sin controles trabados", !A.baile && !A.apuntando && !A.obra && !yoDe(A).agachado && yoDe(A).bajas === 0 && yoDe(B).bajas === 0 && yoDe(B).vivo);
   const z0 = yoDe(A).z; avanza(1, {x: 0, z: 1}); ok("se mueve en la revancha", yoDe(A).z > z0 + 3);
+  const lejos = radar(A); yoDe(B).vivo = false; avanza(.1); const sin = radar(A).length;
+  ok("radar ve al rival a " + Math.round(lejos[0]?.d) + " m y oculta eliminados", lejos.length === 1 && lejos[0].o.tk === "bb" && sin === 0);
   document.title = "PRUEBA " + res.join(" | ");
 }
 try { vista = await graficos(); }
