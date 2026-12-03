@@ -102,10 +102,18 @@ export function crearArte(T, r, escena) {
         bloque(grupo, "tablas", c.x0 + .9, y, c.z1 - 2, c.x0 + 2.1, y + .35, c.z1 - .8, 0x6b4a34); const tq = new T.CylinderGeometry(.68, .68, 1.2, 16).toNonIndexed(); tq.translate(c.x0 + 1.5, y + .95, c.z1 - 1.4); (grupo.estuco ||= []); pieza(grupo.estuco, tq, 0x3a6a9a); tq.dispose();
       }
     }
+    for (const a of W.aeropuertos || []) {                          // pistas y plataformas
+      const x0 = a.x - a.w / 2, x1 = a.x + a.w / 2, z0 = a.z - a.d / 2, z1 = a.z + a.d / 2;
+      bloque(grupo, "asfalto", x0, 0, z0, x1, .045, z1, 0xd8dce2);
+      for (const [p0, q0, p1, q1] of [[x0 + .4, z0 + .4, x1 - .4, z0 + .75], [x0 + .4, z1 - .75, x1 - .4, z1 - .4], [x0 + .4, z0 + .75, x0 + .75, z1 - .75], [x1 - .75, z0 + .75, x1 - .4, z1 - .75]]) bloque(grupo, "estuco", p0, .045, q0, p1, .055, q1, a.t === "avion" ? 0xf2f2f2 : 0xf4d24a);
+      if (a.t === "avion") { for (let x = x0 + 12; x < x1 - 10; x += 9) bloque(grupo, "estuco", x, .045, a.z - .18, x + 4.5, .057, a.z + .18, 0xf4f4f4); for (let z = z0 + 2; z < z1 - 2; z += 2.4) for (const x of [x0 + 2.5, x1 - 7.5]) bloque(grupo, "estuco", x, .045, z, x + 5, .057, z + 1.1, 0xf4f4f4); }
+      else { for (const dx of [-6, 6]) { const cx = a.x + dx, cz = a.z + (dx < 0 ? -4 : 6) * (a.t === "helicoptero" ? 1 : -1); const aro = new T.RingGeometry(3.6, 4.2, 36).toNonIndexed(); aro.rotateX(-Math.PI / 2); aro.translate(cx, .062, cz); (grupo.estuco ||= []); pieza(grupo.estuco, aro, 0xf4d24a); aro.dispose(); for (const [u, v2, w2, h2] of [[-1.5, -2, .6, 4], [.9, -2, .6, 4], [-.9, -.3, 1.8, .6]]) bloque(grupo, "estuco", cx + u, .045, cz + v2, cx + u + w2, .064, cz + v2 + h2, 0xffffff); } }
+      for (let x = x0; x <= x1; x += a.t === "avion" ? 12 : 7.5) for (const z of [z0 - .5, z1 + .5]) bloque(grupo, "estuco", x - .12, 0, z - .12, x + .12, .45, z + .12, 0xffa020);
+    }
     if (!W.arena) for (const [x, z, w, d] of [[0, 0, 5, 330], [0, 0, 330, 5], [0, -64, 150, 4], [0, 70, 150, 4]]) {   // calles por tramos
       const largoX = w > d, n = Math.ceil((largoX ? w : d) / 2);
       for (let i = 0; i < n; i++) { const u = -(largoX ? w : d) / 2 + i * 2 + 1, cx = largoX ? x + u : x, cz = largoX ? z : z + u, a = largoX ? 1 : w / 2, b = largoX ? d / 2 : 1;
-        if (W.casas.some(c => cx + a > c.x0 && cx - a < c.x1 && cz + b > c.z0 && cz - b < c.z1)) continue;
+        if (W.casas.some(c => cx + a > c.x0 && cx - a < c.x1 && cz + b > c.z0 && cz - b < c.z1) || (W.aeropuertos || []).some(q => Math.abs(cx - q.x) < q.w / 2 + a && Math.abs(cz - q.z) < q.d / 2 + b)) continue;
         const alto = largoX ? .022 : .03;
         bloque(grupo, "asfalto", cx - a, 0, cz - b, cx + a, alto, cz + b, 0xffffff);
         if (i % 2 === 0) bloque(grupo, "estuco", cx - (largoX ? .6 : .08), alto, cz - (largoX ? .08 : .6), cx + (largoX ? .6 : .08), alto + .006, cz + (largoX ? .08 : .6), 0xf4d24a); }
@@ -149,7 +157,57 @@ export function crearArte(T, r, escena) {
 
   // ---------------------------------------------------------------- carros manejables
   const modelos = new Map(), cromo = new T.MeshStandardMaterial({vertexColors: true, roughness: .2, metalness: .8});
+  function aeronave(tipo, color) {
+    const g = new T.Group(), carroceria = new T.Group(); g.add(carroceria);
+    const l = [], det = [], cr = [], helices = [], negro = 0x16181d;
+    const barra = (lista, a, b, rad, col) => { const d = V(...b).sub(V(...a)), e = new T.Euler().setFromQuaternion(new T.Quaternion().setFromUnitVectors(V(0, 1, 0), d.clone().normalize())), m = V(...a).add(V(...b)).multiplyScalar(.5); pieza(lista, tubo(rad, rad, d.length(), 8), col, [m.x, m.y, m.z], [e.x, e.y, e.z]); };
+    const helice = (x, y, z, eje, palas, largo, ancho, col) => { const h = new T.Group(); h.position.set(x, y, z); h.userData.eje = eje; const q = []; for (let i = 0; i < palas; i++) { const a = i * Math.PI * 2 / palas; if (eje === "y") pieza(q, redondo(largo, .035, ancho), col, [Math.cos(a) * largo / 2, 0, Math.sin(a) * largo / 2], [0, -a, 0]); else if (eje === "z") pieza(q, redondo(largo, ancho, .035), col, [Math.cos(a) * largo / 2, Math.sin(a) * largo / 2, 0], [0, 0, a]); else pieza(q, redondo(.035, largo, ancho), col, [0, Math.cos(a) * largo / 2, Math.sin(a) * largo / 2], [a, 0, 0]); } pieza(q, bola(ancho * .55), 0x3a3f48); malla(fundir(q), liso, h); carroceria.add(h); helices.push(h); };
+    for (const x of [-.42, .42]) for (const z of [0, -.95]) { pieza(det, redondo(.5, .13, .46), 0x2a2420, [x, .5, z]); pieza(det, redondo(.5, .6, .12), 0x2a2420, [x, .82, z - .3], [-.12, 0, 0]); }
+    if (tipo === "helicoptero") {
+      pieza(l, redondo(1.7, .35, 2.6), color, [0, .36, -.4]); pieza(l, capsula(.62, .5), color, [0, .72, 1.25], [Math.PI / 2, 0, 0], [1.32, 1, .72]);
+      pieza(det, new T.SphereGeometry(.78, 24, 14, 0, Math.PI * 2, 0, Math.PI * .5), 0x1c3a55, [0, .84, 1.55], [Math.PI * .43, 0, 0], [1.02, .82, .82]);
+      pieza(l, redondo(1.66, .24, 2.5), color, [0, 2.12, -.35]); pieza(l, redondo(1.2, .42, 1.5), color, [0, 2.4, -.6]); pieza(l, redondo(1.7, 1.75, .45), color, [0, 1.25, -1.72]);
+      for (const x of [-.8, .8]) { barra(cr, [x, .5, .85], [x, 2.05, .75], .05, 0x3a3f48); barra(cr, [x, .5, -.55], [x, 2.05, -.55], .04, 0x3a3f48); }
+      pieza(l, tubo(.13, .42, 3.4, 12), color, [0, 1.55, -3.55], [Math.PI / 2, 0, 0]); pieza(l, redondo(.1, 1.25, .62), color, [0, 2.1, -5.05], [-.35, 0, 0]); pieza(l, redondo(1.7, .08, .45), color, [0, 1.55, -4.7]); pieza(det, redondo(.11, .22, .6), 0xf2f2f2, [0, 2.65, -5.24], [-.35, 0, 0]);
+      for (const x of [-.95, .95]) { barra(cr, [x, .06, 1.9], [x, .06, -1.7], .065, 0x2a2d33); barra(cr, [x, .06, 1.9], [x, .3, 2.2], .065, 0x2a2d33); for (const z of [1.1, -1]) barra(cr, [x, .08, z], [x * .65, .42, z], .05, 0x2a2d33); }
+      for (const x of [-.98, .98]) { pieza(l, redondo(.42, .12, .55), color, [x, .62, -1.45]); barra(det, [x * 1.1, .62, -1.5], [x * 1.1, .62, .1], .09, 0x3a3f48); }
+      barra(cr, [0, 2.55, -.5], [0, 2.95, -.5], .09, 0x3a3f48); helice(0, 2.98, -.5, "y", 4, 4.1, .3, negro); helice(.2, 2.05, -5.12, "x", 4, .72, .13, negro);
+      pieza(det, bola(.12), 0xff3020, [0, 2.82, -5.4]); pieza(det, tubo(.08, .08, .9, 10), 0x2a2d33, [0, .42, 2.25], [Math.PI / 2, 0, 0]);
+    } else {
+      const perfil = torno([[.001, -3.7], [.16, -3.45], [.38, -2.6], [.62, -1.4], [.72, 0], [.72, 1.4], [.62, 2.35], [.45, 2.8], [.001, 2.82]]);
+      pieza(l, perfil, color, [0, .78, 0], [Math.PI / 2, 0, 0], [1.2, 1, .62]);
+      pieza(det, redondo(1.15, .07, 1.9), 0x2a2d33, [0, 1.2, -.45]);
+      for (const x of [-.82, .82]) pieza(l, redondo(.14, .24, 2.1), color, [x, 1.24, -.45]);
+      pieza(det, new T.SphereGeometry(.6, 20, 10, 0, Math.PI * 2, 0, Math.PI * .45), 0x3a6a90, [0, 1.05, .75], [.75, 0, 0], [1.2, .85, .5]);
+      for (const x of [-1, 1]) { pieza(l, redondo(3.7, .13, 1.35), color, [x * 2.6, .7, .35 - .12], [0, x * .09, x * .035]); pieza(det, redondo(.7, .15, 1.24), 0xd8261f, [x * 4.15, .76, .12], [0, x * .09, x * .035]); pieza(l, redondo(1.7, .1, .75), color, [x * 1.05, .9, -3.15], [0, x * .16, 0]); barra(det, [x * 1.7, .58, .55], [x * 1.7, .58, 1.35], .1, 0x2a2d33); pieza(det, capsula(.13, .8), 0x9aa2ac, [x * 2.6, .45, .3], [Math.PI / 2, 0, 0]); }
+      pieza(l, redondo(.12, 1.5, .95), color, [0, 1.65, -3.15], [-.5, 0, 0]); pieza(det, redondo(.13, .3, .7), 0xd8261f, [0, 2.3, -3.5], [-.5, 0, 0]);
+      pieza(l, tubo(.52, .62, .5, 22), 0x2a2d33, [0, .78, 2.98], [Math.PI / 2, 0, 0], [1.1, 1, .72]); pieza(det, new T.ConeGeometry(.22, .5, 16), 0xd8261f, [0, .78, 3.5], [Math.PI / 2, 0, 0]);
+      helice(0, .78, 3.34, "z", 3, 1.45, .22, negro);
+      for (const [x, z] of [[-.85, .9], [.85, .9], [0, -2.9]]) { barra(cr, [x * .6, .55, z], [x, .2, z], .05, 0x9aa2ac); pieza(det, new T.TorusGeometry(.17, .09, 8, 16), negro, [x, .24, z], [0, Math.PI / 2, 0]); }
+    }
+    for (const [lista, m] of [[l, pintura], [det, liso], [cr, cromo]]) if (lista.length) malla(fundir(lista), m, carroceria);
+    return {g, carroceria, ruedas: [], fuego: new T.Group(), helices};
+  }
+  function volador(color) {                                       // carro deportivo con turbinas
+    const v = vehiculo("deportivo", color), helices = [], q = [], brillo = [];
+    for (const x of [-1.5, 1.5]) for (const z of [1.15, -1.2]) {
+      pieza(q, new T.TorusGeometry(.55, .13, 10, 26), 0x2a2d33, [x, .72, z], [Math.PI / 2, 0, 0]); pieza(q, redondo(.55, .1, .24), color, [x * .72, .72, z]);
+      pieza(brillo, new T.TorusGeometry(.5, .035, 8, 26), 0x6ee8ff, [x, .59, z], [Math.PI / 2, 0, 0]);
+      const h = new T.Group(); h.position.set(x, .72, z); h.userData.eje = "y"; const w = []; for (let i = 0; i < 5; i++) { const a = i * 1.257; pieza(w, redondo(.46, .03, .13), 0xc8ced6, [Math.cos(a) * .24, 0, Math.sin(a) * .24], [.25, -a, 0]); } pieza(w, bola(.1), 0x16181d); malla(fundir(w), cromo, h); v.carroceria.add(h); helices.push(h);
+    }
+    malla(fundir(q), pintura, v.carroceria); malla(fundir(brillo), new T.MeshBasicMaterial({vertexColors: true}), v.carroceria, false);
+    return {...v, helices};
+  }
+  function paracaidas(color) {
+    const g = new T.Group(), l = [];
+    for (let i = 0; i < 12; i++) { const x = new T.SphereGeometry(2.3, 4, 9, i * Math.PI / 6, Math.PI / 6, 0, 1.05); pieza(l, x, i % 2 ? 0xf2efe6 : color, [0, 3.1, 0], [0, 0, 0], [1.05, .74, 1]); x.dispose(); }
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + .2, arriba = V(Math.cos(a) * 2.08, 3.95, Math.sin(a) * 1.98), abajo = V(Math.cos(a) > 0 ? .24 : -.24, 1.45, -.12), d = abajo.clone().sub(arriba), e = new T.Euler().setFromQuaternion(new T.Quaternion().setFromUnitVectors(V(0, 1, 0), d.clone().normalize())), m = arriba.add(abajo).multiplyScalar(.5); pieza(l, tubo(.011, .011, d.length(), 4), 0x2a2a2a, [m.x, m.y, m.z], [e.x, e.y, e.z]); }
+    malla(fundir(l), hojas, g); return g;
+  }
+
   function vehiculo(tipo, color) {
+    if (tipo === "helicoptero" || tipo === "avion") return aeronave(tipo, color);
+    if (tipo === "volador") return volador(color);
     const clave = tipo + color;
     if (!modelos.has(clave)) {
       const l = [], det = [], cr = [];
@@ -341,11 +399,11 @@ export function crearArte(T, r, escena) {
     for (let i = -LADO; i < LADO && n < MATAS; i++) for (let j = -LADO; j < LADO && n < MATAS; j++) {
       const gi = i0 + i, gj = j0 + j, px = (gi + hash(gi, gj) - .5) * PASO, pz = (gj + hash(gj, gi) - .5) * PASO, d = Math.hypot(i, j) / LADO;
       if (d > 1 || Math.abs(px) > 168 || Math.abs(pz) > 168) continue;
-      if (W.arena ? Math.abs(px) < 3 && Math.abs(pz) < 3 : Math.abs(px) < 3 || Math.abs(pz) < 3 || Math.abs(px) < 76 && (Math.abs(pz + 64) < 2.4 || Math.abs(pz - 70) < 2.4) || W.casas.some(c => px > c.x0 - .2 && px < c.x1 + .2 && pz > c.z0 - .2 && pz < c.z1 + .2)) continue;
+      if (W.arena ? Math.abs(px) < 3 && Math.abs(pz) < 3 : Math.abs(px) < 3 || Math.abs(pz) < 3 || Math.abs(px) < 76 && (Math.abs(pz + 64) < 2.4 || Math.abs(pz - 70) < 2.4) || (W.aeropuertos || []).some(q => Math.abs(px - q.x) < q.w / 2 + .3 && Math.abs(pz - q.z) < q.d / 2 + .3) || W.casas.some(c => px > c.x0 - .2 && px < c.x1 + .2 && pz > c.z0 - .2 && pz < c.z1 + .2)) continue;
       o.position.set(px, 0, pz); o.rotation.y = hash(gi + 7, gj) * 6.28; o.scale.setScalar((.55 + hash(gi, gj + 3) * .75) * Math.min(1, (1 - d) * 3.5)); o.updateMatrix(); matas.setMatrixAt(n++, o.matrix);
     }
     matas.count = n; matas.instanceMatrix.needsUpdate = true;
   }
-  return {redondo, capsula, bola, prop, cofre, cuerpo, planeador, construcciones, vehiculo, matas,
+  return {redondo, capsula, bola, prop, cofre, cuerpo, planeador, construcciones, vehiculo, paracaidas, matas,
     actualizar(dt, cam, W, conPasto) { cieloMat.uniforms.t.value += dt; cielo.position.copy(cam.position); olas.offset.x += dt * .012; olas.offset.y += dt * .007; matas.visible = conPasto && !!W && cam.position.y < 30; if (matas.visible) sembrar(W, cam.position.x, cam.position.z); }};
 }
