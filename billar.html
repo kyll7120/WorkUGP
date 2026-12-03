@@ -3,61 +3,55 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Billar</title>
+<title>Billar 3D</title>
 <style>
-  body{margin:0;background:radial-gradient(circle at 50% 20%,#43301f,#120c08 75%);color:#fff;font-family:system-ui,sans-serif;text-align:center;min-height:100vh}
-  h1{margin:8px;font-size:22px;letter-spacing:6px;color:#ffd35a}
-  canvas{width:min(96vw,840px);touch-action:none;filter:drop-shadow(0 14px 18px #000a);cursor:crosshair}
-  #info{min-height:22px;font-weight:700;margin:6px}
-  #jug span{display:inline-block;background:#0006;border-radius:20px;padding:5px 12px;margin:3px;font-size:13px}
-  #jug span.turno{background:#ffd35a;color:#222;font-weight:700}
-  .btn{font-size:14px;font-weight:700;padding:9px 15px;margin:4px;border:0;border-radius:20px;background:#fff;color:#2b1c10;cursor:pointer;box-shadow:0 4px 0 #0006}
-  #mesas{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:6px}
-  #mesas button{font-size:12px;border:2px solid #fff4;border-radius:14px;background:#0006;color:#fff;padding:5px 10px;cursor:pointer}
+  [hidden]{display:none!important}
+  html,body{margin:0;height:100%;overflow:hidden;background:#0d0907;color:#fff;font:13px system-ui,sans-serif;user-select:none}
+  #c{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
+  #arriba{position:absolute;top:4px;left:0;right:0;text-align:center;pointer-events:none}
+  #arriba>div{pointer-events:auto}
+  #mesas{display:flex;flex-wrap:wrap;justify-content:center;gap:4px}
+  #mesas button{font-size:11px;border:1px solid #fff4;border-radius:12px;background:#000a;color:#fff;padding:3px 8px;cursor:pointer}
   #mesas button.activa{background:#fff;color:#222;border-color:#ffd35a;font-weight:700}
+  #jug span{display:inline-block;background:#000a;border-radius:16px;padding:3px 10px;margin:3px 2px 0;font-size:12px}
+  #jug span.turno{background:#ffd35a;color:#222;font-weight:700}
+  #info{font-weight:800;text-shadow:0 1px 4px #000;margin-top:3px;min-height:17px;pointer-events:none!important}
+  button.btn{font:700 12px system-ui;padding:7px 11px;margin:2px;border:0;border-radius:16px;background:#fff;color:#2b1c10;cursor:pointer;box-shadow:0 3px 0 #0007}
+  button.btn.si{background:#ffd35a}
+  #abajo{position:absolute;bottom:4px;left:128px;right:58px;text-align:center;pointer-events:none}#abajo button{pointer-events:auto}
+  #efecto{position:absolute;left:6px;bottom:6px;width:116px;background:#000b;border-radius:14px;padding:6px;text-align:center;font-size:11px}
+  #bola{width:96px;height:96px;touch-action:none;cursor:pointer;display:block;margin:2px auto}
+  #efecto input{width:100%;margin:2px 0}
+  #fuerza{position:absolute;right:8px;bottom:8px;width:40px;height:min(55%,300px);background:#000b;border:2px solid #fff5;border-radius:22px;touch-action:none;cursor:ns-resize;overflow:hidden}
+  #fuerza i{position:absolute;top:0;left:0;right:0;height:0;background:linear-gradient(#3ddc6a,#ffd35a 55%,#ff3d3d);background-size:100% 300px}
+  #fuerza b{position:absolute;left:0;right:0;top:6px;font-size:10px;text-align:center;pointer-events:none;text-shadow:0 1px 3px #000}
 </style>
 </head>
 <body>
-<h1>BILLAR</h1>
-<div id="mesas"></div>
-<div id="jug"></div>
-<div id="info">Conectando...</div>
-<canvas id="c" width="840" height="440"></canvas>
-<div id="acciones"></div>
-<p style="font-size:12px;opacity:.7">Arrastra desde la mesa hacia atrás para apuntar y dar fuerza, y suelta para tirar.</p>
-<script>
-const R = 11, W = 800, H = 400, M = 20;
-const COL = ["#fff", "#f2c21a", "#2457c5", "#d6322e", "#6b2fa0", "#ef7d1a", "#1f8a4c", "#8e2430", "#111"];
+<canvas id="c"></canvas>
+<div id="arriba"><div id="mesas"></div><div id="jug"></div><div id="info">Cargando...</div></div>
+<div id="efecto" hidden><b>Punto de golpe</b><canvas id="bola" width="192" height="192"></canvas><div id="nombreEf">Centro</div><button class="btn" id="centro">Centrar</button><div>Elevar taco <span id="grados">0°</span></div><input id="elev" type="range" min="0" max="55" value="0"></div>
+<div id="fuerza" hidden><i></i><b>JALA<br>▼</b></div>
+<div id="abajo"><div id="acciones"></div><div id="camaras"></div></div>
+<script type="module">
+const R = 11, W = 800, H = 400, MU = .065, SUB = 6, VMAX = 21;
+const COL = ["#f7f3e6", "#f2c21a", "#1f4fc4", "#d6322e", "#5b2a92", "#ef7d1a", "#128049", "#8e2430", "#141414"];
 const TRONERAS = [[0, 0], [W / 2, -4], [W, 0], [0, H], [W / 2, H + 4], [W, H]];
 const MESAS = ["Casa UGP", "Phoenix", "Ex-Megacentro", "Plaza"], PREFIJO = "billar", ABANDONO = 180000;
 const casa = location.hash.slice(1) || PREFIJO + "1";    // mesa fisica en la que se abrio el juego
 let mesa = casa;                                         // mesa que se esta viendo
 const locales = {};
+const prueba = location.search.includes("prueba");
+const yo = {id: Math.random().toString(36).slice(2, 9), nombre: "Tú"};
+const $ = id => document.getElementById(id);
+let E = null, enLinea = false, vista = [], anim = null, visto = -1, vista3d = null;
 const traer = m => enLinea ? leer(WA.state.loadVariable(m)) : (locales[m] || vacio());
 const abandonada = e => e.jugadores.length > 0 && Date.now() - (e.t || 0) > ABANDONO;
-function guardarEn(m, e) {
-  e.t = Date.now(); locales[m] = e;
-  if (enLinea) WA.state.saveVariable(m, JSON.stringify(e)).catch(console.error);
-}
-function pintarMesas(vistaActual) {
-  const barra = document.getElementById("mesas"); barra.textContent = "";
-  MESAS.forEach((nombre, i) => {
-    const m = PREFIJO + (i + 1), e = m === mesa ? vistaActual : traer(m), b = document.createElement("button");
-    b.textContent = nombre + (m === casa ? " (tu mesa)" : "") + " · " + (e.jugadores.length ? e.jugadores.length + " jugando" : "libre");
-    b.className = m === mesa ? "activa" : ""; b.onclick = () => ver(m); barra.appendChild(b);
-  });
-}
-function identificar() {
-  // el mismo jugador conserva su asiento si cierra y vuelve a abrir el juego
-  if (WA.player.playerId !== undefined) yo.id = "j" + WA.player.playerId;
-  yo.nombre = WA.player.name || "Jugador"; enLinea = true;
-}
-const yo = {id: Math.random().toString(36).slice(2, 9), nombre: "Tú"};
-const lienzo = document.getElementById("c"), g = lienzo.getContext("2d");
-const $ = id => document.getElementById(id);
-let E = null, enLinea = false, vista = [], anim = null, apunta = null, visto = -1;
+function guardarEn(m, e) { e.t = Date.now(); locales[m] = e; if (enLinea) WA.state.saveVariable(m, JSON.stringify(e)).catch(console.error); }
+function identificar() { if (WA.player.playerId !== undefined) yo.id = "j" + WA.player.playerId; yo.nombre = WA.player.name || "Jugador"; enLinea = true; }
 
-// ---------------------------------------------------------------- reglas y fisica
+// ================================================================ FISICA con efectos
+// v = velocidad; u = velocidad que "pide" el giro (si u = v la bola rueda sin patinar); w = giro lateral
 function formacion() {
   const b = [{n: 0, x: 200, y: 200}], orden = [1, 9, 2, 10, 8, 3, 11, 7, 14, 4, 5, 13, 15, 6, 12];
   let k = 0;
@@ -65,17 +59,40 @@ function formacion() {
   return b;
 }
 const vacio = () => ({t: 0, num: 0, pos: [1, 0], jugadores: [], bolas: formacion(), turno: 0, grupos: [null, null], fin: false, mensaje: "", tiro: null});
-const mover = b => b.map(q => ({n: q.n, x: q.x, y: q.y, vx: 0, vy: 0, fuera: !!q.fuera}));
-function golpear(b, ang, fuerza) { b[0].vx = Math.cos(ang) * fuerza; b[0].vy = Math.sin(ang) * fuerza; }
-function paso(b, caidas) {
-  let activo = false;
-  for (let s = 0; s < 4; s++) {
+const mover = b => b.map(q => ({n: q.n, x: q.x, y: q.y, vx: 0, vy: 0, ux: 0, uy: 0, w: 0, fuera: !!q.fuera}));
+function golpear(b, t) {                                 // t: {a angulo, f fuerza, sx lateral (+ derecha), sy arriba/abajo, el elevacion en grados}
+  const sx = t.sx || 0, sy = t.sy || 0, el = (t.el || 0) * Math.PI / 180;
+  const a = t.a - sx * .022 * (1 + el);                  // la blanca sale un pelo al lado contrario del efecto
+  const v = t.f * (1 - .12 * Math.hypot(sx, sy)) * (1 - .25 * el);
+  const dx = Math.cos(a), dy = Math.sin(a), q = b[0];
+  q.vx = dx * v; q.vy = dy * v;
+  const giro = v * 1.9 * sy, curva = v * 1.5 * sx * Math.sin(el);         // con el taco elevado el efecto lateral curva la bola
+  q.ux = dx * giro - dy * curva; q.uy = dy * giro + dx * curva;
+  q.w = v * sx * 1.1;
+}
+function paso(b, caidas, ruido) {                        // avanza un cuadro (1/60 s)
+  const dt = 1 / SUB;
+  for (let s = 0; s < SUB; s++) {
     for (const q of b) {
       if (q.fuera) continue;
-      q.x += q.vx / 4; q.y += q.vy / 4;
-      if (TRONERAS.some(t => (q.x - t[0]) ** 2 + (q.y - t[1]) ** 2 < 23 * 23)) { q.fuera = true; q.vx = q.vy = 0; caidas.push(q.n); continue; }
-      if (q.x < R) { q.x = R; q.vx = Math.abs(q.vx) * .86; } if (q.x > W - R) { q.x = W - R; q.vx = -Math.abs(q.vx) * .86; }
-      if (q.y < R) { q.y = R; q.vy = Math.abs(q.vy) * .86; } if (q.y > H - R) { q.y = H - R; q.vy = -Math.abs(q.vy) * .86; }
+      const lx = q.vx - q.ux, ly = q.vy - q.uy, l = Math.hypot(lx, ly);
+      if (l > 3.5 * MU * dt) { const k = MU * dt / l; q.vx -= lx * k; q.vy -= ly * k; q.ux += lx * k * 2.5; q.uy += ly * k * 2.5; }   // patinando
+      else if (l) { const x = (5 * q.vx + 2 * q.ux) / 7, y = (5 * q.vy + 2 * q.uy) / 7; q.vx = q.ux = x; q.vy = q.uy = y; }
+      const v = Math.hypot(q.vx, q.vy);
+      if (v) { const d = Math.min(v, (v * .0055 + .012) * dt) / v, rx = q.vx * d, ry = q.vy * d; q.vx -= rx; q.vy -= ry; q.ux -= rx; q.uy -= ry; }   // rodadura: no borra el giro de una bola casi quieta
+      if (q.w) { const n = Math.max(0, Math.abs(q.w) * (1 - .006 * dt) - .012 * dt); q.w = Math.sign(q.w) * n; }
+      q.x += q.vx * dt; q.y += q.vy * dt;
+      if (TRONERAS.some(t => (q.x - t[0]) ** 2 + (q.y - t[1]) ** 2 < 22.5 * 22.5)) { ruido?.("tronera", 1, q); q.fuera = true; q.vx = q.vy = q.ux = q.uy = q.w = 0; caidas.push(q.n); continue; }
+      const banda = (nx, ny) => {
+        const vn = q.vx * nx + q.vy * ny;
+        if (vn >= 0) return;
+        q.vx -= 1.83 * vn * nx; q.vy -= 1.83 * vn * ny;
+        const un = q.ux * nx + q.uy * ny; q.ux -= 1.5 * un * nx; q.uy -= 1.5 * un * ny;
+        const k = Math.min(1, -vn / 5) * q.w * .42; q.vx += ny * k; q.vy -= nx * k; q.w *= .62;               // el efecto lateral cambia el rebote
+        ruido?.("banda", Math.min(1, -vn / 12), q);
+      };
+      if (q.x < R) { banda(1, 0); q.x = R; } if (q.x > W - R) { banda(-1, 0); q.x = W - R; }
+      if (q.y < R) { banda(0, 1); q.y = R; } if (q.y > H - R) { banda(0, -1); q.y = H - R; }
     }
     for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) {
       const p = b[i], q = b[j];
@@ -85,25 +102,35 @@ function paso(b, caidas) {
       const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, solape = (2 * R - d) / 2;
       p.x -= nx * solape; p.y -= ny * solape; q.x += nx * solape; q.y += ny * solape;
       const v = (p.vx - q.vx) * nx + (p.vy - q.vy) * ny;
-      if (v > 0) { const k = v * .97; p.vx -= k * nx; p.vy -= k * ny; q.vx += k * nx; q.vy += k * ny; }
+      if (v > 0) {                                       // cambian velocidad; cada bola conserva su giro (por eso hay corrido y retroceso)
+        const k = v * .965; p.vx -= k * nx; p.vy -= k * ny; q.vx += k * nx; q.vy += k * ny;
+        const roce = (p.w - q.w) * .035 * Math.min(1, v / 4); q.vx += ny * roce; q.vy -= nx * roce; p.w *= .96;
+        ruido?.("choque", Math.min(1, v / 14), q);
+      }
     }
   }
-  for (const q of b) {
-    const v = Math.sqrt(q.vx * q.vx + q.vy * q.vy);
-    if (!v) continue;
-    const n = Math.max(0, v * .991 - .018);
-    q.vx *= n / v; q.vy *= n / v;
-    if (n) activo = true;
-  }
-  return activo;
+  return b.some(q => !q.fuera && (Math.hypot(q.vx, q.vy) > .001 || Math.hypot(q.ux, q.uy) > .03));
 }
+function trayectoria(bolas, t) {                         // camino previsto de la blanca hasta tocar una bola o la banda
+  const b = mover(bolas); golpear(b, t);
+  const w = b[0], solo = [w], puntos = [[w.x, w.y]];
+  for (let i = 0; i < 260; i++) {
+    let banda = false;
+    const vivo = paso(solo, [], tipo => { if (tipo === "banda") banda = true; });
+    const toca = b.find(q => q !== w && !q.fuera && Math.hypot(q.x - w.x, q.y - w.y) <= 2 * R);
+    if (toca) { const d = Math.hypot(toca.x - w.x, toca.y - w.y), nx = (toca.x - w.x) / d, ny = (toca.y - w.y) / d, x = toca.x - nx * 2 * R, y = toca.y - ny * 2 * R; puntos.push([x, y]);
+      const vn = w.vx * nx + w.vy * ny; return {puntos, toca, fantasma: [x, y], objeto: [nx, ny], sigue: [w.vx - vn * .965 * nx + (w.ux - w.vx) * .45, w.vy - vn * .965 * ny + (w.uy - w.vy) * .45]}; }
+    puntos.push([w.x, w.y]);
+    if (banda || w.fuera || !vivo) break;
+  }
+  return {puntos};
+}
+
+// ================================================================ REGLAS
 const equipo = i => i % 2;
 const miembros = (e, k) => e.jugadores.map((_, i) => i).filter(i => equipo(i) === k);
 const nombres = (e, k) => miembros(e, k).map(i => e.jugadores[i].nombre).join(" y ");
-function cederTurno(s, k) {                       // pasa al otro equipo, alternando sus integrantes
-  const m = miembros(s, 1 - k);
-  s.turno = m[s.pos[1 - k] % m.length]; s.pos[1 - k]++;
-}
+function cederTurno(s, k) { const m = miembros(s, 1 - k); s.turno = m[s.pos[1 - k] % m.length]; s.pos[1 - k]++; }
 function salir(e, id) {
   const i = e.jugadores.findIndex(j => j.id === id);
   if (i < 0) return e;
@@ -115,12 +142,12 @@ function salir(e, id) {
   e.mensaje = quien + " se levantó"; e.num += 2; e.tiro = null;
   return e;
 }
-function resolver(e, ang, fuerza) {
+function resolver(e, t) {
   const b = mover(e.bolas), caidas = [];
-  golpear(b, ang, fuerza);
+  golpear(b, t);
   for (let i = 0; i < 3000 && paso(b, caidas); i++);
   const s = JSON.parse(JSON.stringify(e)), solo = e.jugadores.length < 2, yoT = equipo(e.turno);
-  s.num++; s.tiro = {a: ang, f: fuerza, antes: e.bolas};
+  s.num++; s.tiro = {a: t.a, f: t.f, sx: t.sx || 0, sy: t.sy || 0, el: t.el || 0, antes: e.bolas};
   const falta = caidas.includes(0), tipo = n => n < 8 ? "lisas" : "rayadas";
   const propias = caidas.filter(n => n && n !== 8);
   if (!solo && !s.grupos[yoT] && propias.length && !falta) { s.grupos[yoT] = tipo(propias[0]); s.grupos[1 - yoT] = s.grupos[yoT] === "lisas" ? "rayadas" : "lisas"; }
@@ -136,7 +163,7 @@ function resolver(e, ang, fuerza) {
     if (!solo && !acierta) cederTurno(s, yoT);
   }
   if (falta) { const w = b[0]; w.fuera = false; w.x = 200; w.y = 200; while (b.some(q => q !== w && !q.fuera && (q.x - w.x) ** 2 + (q.y - w.y) ** 2 < 4 * R * R)) w.x -= R; }
-  s.bolas = b.map(q => ({n: q.n, x: q.x, y: q.y, fuera: q.fuera}));
+  s.bolas = b.map(q => ({n: q.n, x: Math.round(q.x * 1000) / 1000, y: Math.round(q.y * 1000) / 1000, fuera: q.fuera}));
   return s;
 }
 function pensar(e) {
@@ -149,134 +176,329 @@ function pensar(e) {
     const d2 = Math.hypot(gx - w.x, gy - w.y);
     const corte = ((gx - w.x) * (t[0] - q.x) + (gy - w.y) * (t[1] - q.y)) / (d2 * d || 1);
     const nota = corte * 600 - d - d2 * .5;
-    if (!mejor || nota > mejor.nota) mejor = {nota, a: Math.atan2(gy - w.y, gx - w.x), f: Math.min(17, 5 + (d + d2) / 75)};
+    if (!mejor || nota > mejor.nota) mejor = {nota, a: Math.atan2(gy - w.y, gx - w.x), f: Math.min(19, 6 + (d + d2) / 62)};
   }
-  return {a: mejor.a + (Math.random() - .5) * .045, f: mejor.f};
+  return {a: mejor.a + (Math.random() - .5) * .045, f: mejor.f, sx: 0, sy: Math.random() < .5 ? -.3 : .3, el: 0};
 }
 
-// ---------------------------------------------------------------- pantalla
+// ================================================================ INTERFAZ
+const mira = {a: 0, f: 0, sx: 0, sy: 0, el: 0};
+let camara = "taco", orbita = {az: -2.2, alt: .75, dist: 900}, golpeando = null, cargando = null, arrastre = null, turnoVisto = "";
+const CAMARAS = [["taco", "🎱 Taco"], ["jugador", "🧍 Jugador"], ["cenital", "⬇️ Cenital"], ["lateral", "↔️ Lateral"], ["esquina", "📐 Esquina"], ["seguir", "🎥 Seguir"], ["libre", "🖐 Libre"]];
+const sentado = () => E.jugadores.findIndex(j => j.id === yo.id);
+const miTurno = () => E && !anim && !golpeando && !E.fin && E.jugadores.length > 0 && sentado() === E.turno;
 function guardar(e) { E = e; guardarEn(mesa, e); actualizar(); }
-function ver(m) { mesa = m; apunta = null; iniciar(traer(m)); }
+function ver(m) { mesa = m; cargando = null; iniciar(traer(m)); }
+function apuntarSolo() {                                 // al empezar el turno se apunta a la bola mas cercana
+  const w = vista[0]; let mejor = null;
+  for (const q of vista) if (q.n && !q.fuera) { const d = Math.hypot(q.x - w.x, q.y - w.y); if (!mejor || d < mejor.d) mejor = {d, a: Math.atan2(q.y - w.y, q.x - w.x)}; }
+  if (mejor) mira.a = mejor.a;
+}
+function lanzarAnim(t) {
+  anim = mover(t.antes); const w = anim[0];
+  golpeando = {t: 0, tiro: t, x: w.x, y: w.y};           // primero se ve el taco pegando y luego ruedan las bolas
+}
 function actualizar() {
   if (E.num !== visto) {
-    if (E.tiro && E.num === visto + 1) { anim = mover(E.tiro.antes); golpear(anim, E.tiro.a, E.tiro.f); }
-    else anim = null;
+    if (E.tiro && E.num === visto + 1) lanzarAnim(E.tiro); else { anim = null; golpeando = null; }
     visto = E.num;
   }
-  if (!anim) vista = mover(E.bolas);
+  if (!anim) vista = mover(E.bolas); else vista = anim;
   panel();
 }
+function iniciar(e) { E = e; visto = e.num; vista = mover(e.bolas); anim = null; golpeando = null; turnoVisto = ""; apuntarSolo(); panel(); }
+function leer(v) { try { const e = JSON.parse(v); return e && e.bolas ? e : vacio(); } catch { return vacio(); } }
 const el = (tag, props, padre) => { const n = Object.assign(document.createElement(tag), props); padre.appendChild(n); return n; };
-const boton = (t, f) => el("button", {className: "btn", textContent: t, onclick: f}, $("acciones"));
-const sentado = () => E.jugadores.findIndex(j => j.id === yo.id);
-const miTurno = () => E && !anim && !E.fin && sentado() === E.turno && E.jugadores.length > 0;
+const boton = (t, f, padre = $("acciones"), c = "") => el("button", {className: "btn " + c, textContent: t, onclick: f}, padre);
+function pintarMesas() {
+  const barra = $("mesas"); barra.textContent = "";
+  MESAS.forEach((nombre, i) => { const m = PREFIJO + (i + 1), e = m === mesa ? E : traer(m);
+    el("button", {textContent: nombre + (m === casa ? " ★" : "") + " · " + (e.jugadores.length ? e.jugadores.length + " jugando" : "libre"), className: m === mesa ? "activa" : "", onclick: () => ver(m)}, barra); });
+}
 function panel() {
-  $("jug").textContent = ""; $("acciones").textContent = "";
-  E.jugadores.forEach((j, i) => el("span", {textContent: "Equipo " + "AB"[equipo(i)] + ": " + j.nombre + (E.grupos[equipo(i)] ? " (" + E.grupos[equipo(i)] + ")" : ""),
-    className: i === E.turno && !E.fin ? "turno" : ""}, $("jug")));
-  $("info").textContent = (E.mensaje ? E.mensaje + ". " : "") + (!E.jugadores.length ? "La mesa está libre" : E.fin || anim ? "" : miTurno() ? "¡Tu turno!" : "Turno de " + E.jugadores[E.turno].nombre);
-  if (sentado() < 0 && mesa === casa && E.jugadores.length < 4 && !E.jugadores.some(j => j.bot)) boton(E.jugadores.length ? "Unirme a la partida" : "Sentarme", () => {
-    const n = JSON.parse(JSON.stringify(E)); n.jugadores.push({...yo}); guardar(n); });
-  if (sentado() === 0 && E.jugadores.length === 1) boton("Jugar contra la PC", () => {
-    const n = vacio(); n.jugadores = [{...yo}, {id: "pc", nombre: "PC", bot: true}]; n.num = E.num + 2; guardar(n); });
+  $("jug").textContent = ""; $("acciones").textContent = ""; $("camaras").textContent = "";
+  E.jugadores.forEach((j, i) => el("span", {textContent: "Equipo " + "AB"[equipo(i)] + ": " + j.nombre + (E.grupos[equipo(i)] ? " (" + E.grupos[equipo(i)] + ")" : ""), className: i === E.turno && !E.fin ? "turno" : ""}, $("jug")));
+  const mio = miTurno();
+  $("info").textContent = (E.mensaje ? E.mensaje + ". " : "") + (!E.jugadores.length ? "La mesa está libre" : E.fin || anim ? "" : mio ? "¡Tu turno!" : "Turno de " + E.jugadores[E.turno].nombre);
+  if (sentado() < 0 && mesa === casa && E.jugadores.length < 4 && !E.jugadores.some(j => j.bot)) boton(E.jugadores.length ? "Unirme a la partida" : "Sentarme", () => { const n = JSON.parse(JSON.stringify(E)); n.jugadores.push({...yo}); guardar(n); });
+  if (sentado() === 0 && E.jugadores.length === 1) boton("Jugar contra la PC", () => { const n = vacio(); n.jugadores = [{...yo}, {id: "pc", nombre: "PC", bot: true}]; n.num = E.num + 2; guardar(n); });
   if (sentado() >= 0) {
-    boton(E.fin ? "Nueva partida" : "Reiniciar mesa", () => {
-      const n = vacio(); n.num = E.num + 2; n.jugadores = E.jugadores; guardar(n); });
+    boton(E.fin ? "Nueva partida" : "Reiniciar mesa", () => { const n = vacio(); n.num = E.num + 2; n.jugadores = E.jugadores; guardar(n); });
     boton("Levantarme", () => guardar(salir(JSON.parse(JSON.stringify(E)), yo.id)));
   } else {
     if (abandonada(E)) boton("Liberar mesa abandonada", () => { const n = vacio(); n.num = E.num + 2; guardar(n); });
-    if (E.jugadores.length) el("div", {textContent: "Estás de espectador en esta mesa", style: "font-size:13px;opacity:.8"}, $("acciones"));
+    if (E.jugadores.length) el("span", {textContent: " 👀 Espectador ", style: "text-shadow:0 1px 3px #000"}, $("acciones"));
   }
-  pintarMesas(E);
+  CAMARAS.forEach(([k, t], i) => boton(t, () => { camara = k; panel(); }, $("camaras"), camara === k ? "si" : "").title = "Tecla " + (i + 1));
+  $("efecto").hidden = $("fuerza").hidden = !mio;
+  const clave = mesa + ":" + E.num + ":" + mio;
+  if (mio && clave !== turnoVisto) { turnoVisto = clave; Object.assign(mira, {f: 0, sx: 0, sy: 0, el: 0}); $("elev").value = 0; $("grados").textContent = "0°"; apuntarSolo(); pintarBola(); }
+  pintarMesas();
 }
-function punto(ev) {
-  const r = lienzo.getBoundingClientRect();
-  return [(ev.clientX - r.left) * 840 / r.width - M, (ev.clientY - r.top) * 440 / r.height - M];
+function tirar() {
+  const f = mira.f; mira.f = 0; pintarFuerza();
+  if (!miTurno() || f < .04) return;
+  guardar(resolver(E, {...mira, f: 1.2 + f * (VMAX - 1.2)}));
 }
-function mira(ev) {
-  const [x, y] = punto(ev), dx = apunta.x - x, dy = apunta.y - y, d = Math.hypot(dx, dy);
-  // arrastrar hacia atras da fuerza; la direccion es la contraria al arrastre
-  apunta.a = Math.atan2(dy, dx); apunta.f = Math.min(18, d / 9);
+const pintarFuerza = () => { $("fuerza").querySelector("i").style.height = mira.f * 100 + "%"; $("fuerza").querySelector("b").innerHTML = mira.f > .01 ? Math.round(mira.f * 100) + "%<br>suelta" : "JALA<br>▼"; };
+$("fuerza").onpointerdown = ev => { cargando = {y: ev.clientY}; $("fuerza").setPointerCapture(ev.pointerId); };
+$("fuerza").onpointermove = ev => { if (cargando) { mira.f = Math.max(0, Math.min(1, (ev.clientY - cargando.y) / ($("fuerza").clientHeight * .8))); pintarFuerza(); } };
+$("fuerza").onpointerup = () => { if (cargando) { cargando = null; tirar(); } };
+$("fuerza").onpointercancel = () => { cargando = null; mira.f = 0; pintarFuerza(); };
+function pintarBola() {
+  const g = $("bola").getContext("2d"); g.clearRect(0, 0, 192, 192);
+  const l = g.createRadialGradient(70, 62, 8, 96, 96, 92); l.addColorStop(0, "#fff"); l.addColorStop(.7, "#e8e2d0"); l.addColorStop(1, "#8d8776");
+  g.fillStyle = l; g.beginPath(); g.arc(96, 96, 90, 0, 7); g.fill();
+  g.strokeStyle = "#0003"; g.lineWidth = 2; g.beginPath(); g.moveTo(96, 8); g.lineTo(96, 184); g.moveTo(8, 96); g.lineTo(184, 96); g.stroke(); g.beginPath(); g.arc(96, 96, 54, 0, 7); g.stroke();
+  const x = 96 + mira.sx * 60, y = 96 - mira.sy * 60; g.fillStyle = "#1f6fd0"; g.strokeStyle = "#fff"; g.lineWidth = 4; g.beginPath(); g.arc(x, y, 15, 0, 7); g.fill(); g.stroke();
+  const v = mira.sy > .15 ? "Corrido" : mira.sy < -.15 ? "Retroceso" : "", h = mira.sx > .15 ? "efecto derecho" : mira.sx < -.15 ? "efecto izquierdo" : "";
+  $("nombreEf").textContent = [v, h].filter(Boolean).join(" + ") || "Centro";
 }
-lienzo.onpointerdown = ev => { if (!miTurno()) return; const [x, y] = punto(ev); apunta = {x, y, a: 0, f: 0}; lienzo.setPointerCapture(ev.pointerId); };
-lienzo.onpointermove = ev => { if (apunta) mira(ev); };
-lienzo.onpointerup = ev => { if (!apunta) return; mira(ev); const t = apunta; apunta = null; if (t.f > .8 && miTurno()) guardar(resolver(E, t.a, t.f)); };
+function elegirPunto(ev) {
+  const r = $("bola").getBoundingClientRect(); let x = ((ev.clientX - r.left) / r.width * 192 - 96) / 60, y = -((ev.clientY - r.top) / r.height * 192 - 96) / 60;
+  const d = Math.hypot(x, y); if (d > 1) { x /= d; y /= d; }
+  mira.sx = x; mira.sy = y; pintarBola();
+}
+let tocando = false;
+$("bola").onpointerdown = ev => { tocando = true; $("bola").setPointerCapture(ev.pointerId); elegirPunto(ev); };
+$("bola").onpointermove = ev => { if (tocando) elegirPunto(ev); };
+$("bola").onpointerup = $("bola").onpointercancel = () => tocando = false;
+$("centro").onclick = () => { mira.sx = mira.sy = 0; pintarBola(); };
+$("elev").oninput = () => { mira.el = +$("elev").value; $("grados").textContent = mira.el + "°"; };
+const lienzo = $("c");
+lienzo.oncontextmenu = ev => ev.preventDefault();
+lienzo.onpointerdown = ev => { despertar(); arrastre = {x: ev.clientX, y: ev.clientY, orbita: ev.button === 2 || camara === "libre" || !miTurno()}; lienzo.setPointerCapture(ev.pointerId); if (!arrastre.orbita && !["taco", "jugador", "seguir"].includes(camara)) apuntarA(ev); };
+lienzo.onpointermove = ev => {
+  if (!arrastre) return;
+  const dx = ev.clientX - arrastre.x, dy = ev.clientY - arrastre.y; arrastre.x = ev.clientX; arrastre.y = ev.clientY;
+  if (arrastre.orbita) { if (camara !== "libre") { if (Math.abs(dx) + Math.abs(dy) < 2) return; camara = "libre"; panel(); } orbita.az -= dx * .007; orbita.alt = Math.max(.08, Math.min(1.5, orbita.alt + dy * .006)); }
+  else if (["taco", "jugador", "seguir"].includes(camara)) mira.a += dx * (ev.shiftKey ? .0006 : .0042);
+  else apuntarA(ev);
+};
+lienzo.onpointerup = lienzo.onpointercancel = () => arrastre = null;
+lienzo.onwheel = ev => { ev.preventDefault(); orbita.dist = Math.max(320, Math.min(1600, orbita.dist + ev.deltaY * .7)); };
+function apuntarA(ev) { const p = vista3d?.punto(ev); if (p) { const w = vista[0]; mira.a = Math.atan2(p[1] - w.y, p[0] - w.x); } }
+let espacio = false;
+addEventListener("keydown", ev => {
+  despertar();
+  if (ev.key >= "1" && ev.key <= "7") { camara = CAMARAS[+ev.key - 1][0]; panel(); }
+  else if (ev.key === "ArrowLeft") { mira.a -= ev.shiftKey ? .002 : .018; ev.preventDefault(); }
+  else if (ev.key === "ArrowRight") { mira.a += ev.shiftKey ? .002 : .018; ev.preventDefault(); }
+  else if (ev.key === " ") { ev.preventDefault(); if (miTurno()) espacio = true; }
+});
+addEventListener("keyup", ev => { if (ev.key === " " && espacio) { espacio = false; tirar(); } });
 
-function bola(q) {
-  const x = q.x + M, y = q.y + M;
-  g.fillStyle = "#0006"; g.beginPath(); g.arc(x + 3, y + 4, R, 0, 7); g.fill();
-  g.save(); g.beginPath(); g.arc(x, y, R, 0, 7); g.clip();
-  const c = COL[q.n > 8 ? q.n - 8 : q.n];
-  g.fillStyle = q.n > 8 ? "#f4f0e6" : c; g.fillRect(x - R, y - R, 2 * R, 2 * R);
-  if (q.n > 8) { g.fillStyle = c; g.fillRect(x - R, y - 6, 2 * R, 12); }
-  const luz = g.createRadialGradient(x - 4, y - 5, 1, x, y, R + 2);
-  luz.addColorStop(0, "#ffffffcc"); luz.addColorStop(.35, "#ffffff11"); luz.addColorStop(1, "#00000088");
-  g.fillStyle = luz; g.fillRect(x - R, y - R, 2 * R, 2 * R); g.restore();
-  if (q.n) { g.fillStyle = "#fff"; g.beginPath(); g.arc(x, y, 5.5, 0, 7); g.fill(); g.fillStyle = "#111"; g.font = "bold 8px system-ui"; g.textAlign = "center"; g.fillText(q.n, x, y + 3); }
+// ---------------------------------------------------------------- sonido
+let audio = null, ultimoRuido = {};
+function despertar() { try { audio = audio || new AudioContext(); audio.resume(); } catch {} }
+function chasquido(frec, dur, vol, q = 2) { const n = Math.floor(audio.sampleRate * dur), buf = audio.createBuffer(1, n, audio.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 4); const s = audio.createBufferSource(), f = audio.createBiquadFilter(), v = audio.createGain(); s.buffer = buf; f.type = "bandpass"; f.frequency.value = frec; f.Q.value = q; v.gain.value = vol; s.connect(f); f.connect(v); v.connect(audio.destination); s.start(); }
+function sonar(tipo, k) {
+  if (!audio) return;
+  const t = performance.now(); if (t - (ultimoRuido[tipo] || 0) < 25) return; ultimoRuido[tipo] = t;
+  if (tipo === "taco") { chasquido(1400, .05, .4 + k); chasquido(450, .09, .3 + k * .6); }
+  else if (tipo === "choque") { chasquido(3300, .035, .15 + k * 1.4, 4); chasquido(1900, .02, k, 6); }
+  else if (tipo === "banda") chasquido(260, .09, .25 + k * 1.2, 1.2);
+  else { chasquido(150, .22, 1.1, 1.5); setTimeout(() => chasquido(700, .08, .35), 130); }
 }
-function dibujar() {
-  g.fillStyle = "#6d3f1f"; g.fillRect(0, 0, 840, 440); g.fillStyle = "#8d5429"; g.fillRect(4, 4, 832, 5);
-  const p = g.createRadialGradient(420, 220, 40, 420, 220, 480); p.addColorStop(0, "#2a9d63"); p.addColorStop(1, "#136140");
-  g.fillStyle = p; g.fillRect(M, M, W, H);
-  for (const t of TRONERAS) { g.fillStyle = "#050505"; g.beginPath(); g.arc(t[0] + M, t[1] + M, 19, 0, 7); g.fill(); }
-  g.strokeStyle = "#ffffff33"; g.beginPath(); g.moveTo(200 + M, M); g.lineTo(200 + M, H + M); g.stroke();
-  vista.forEach(q => !q.fuera && bola(q));
-  if (apunta && miTurno() && apunta.f > .3) {
-    const w = vista[0], x = w.x + M, y = w.y + M, c = Math.cos(apunta.a), s = Math.sin(apunta.a);
-    g.setLineDash([6, 6]); g.strokeStyle = "#fffc"; g.beginPath(); g.moveTo(x, y); g.lineTo(x + c * 190, y + s * 190); g.stroke(); g.setLineDash([]);
-    const a = R + 4 + apunta.f * 5;
-    g.lineCap = "round"; g.lineWidth = 7; g.strokeStyle = "#d9a86a"; g.beginPath(); g.moveTo(x - c * a, y - s * a); g.lineTo(x - c * (a + 230), y - s * (a + 230)); g.stroke(); g.lineWidth = 1;
-    g.fillStyle = "hsl(" + (120 - apunta.f * 6.6) + ",90%,55%)"; g.fillRect(M + 10, H + M - 14, apunta.f * 12, 8);
+
+// ================================================================ ESCENA 3D
+async function crear3d() {
+  const T = await import("./three.module.js");
+  const r = new T.WebGLRenderer({canvas: lienzo, antialias: true});
+  r.setPixelRatio(Math.min(2, devicePixelRatio)); r.shadowMap.enabled = true; r.shadowMap.type = T.PCFSoftShadowMap; r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
+  const escena = new T.Scene(); escena.background = new T.Color(0x0d0907); escena.fog = new T.Fog(0x0d0907, 1500, 3600);
+  const cam = new T.PerspectiveCamera(42, 1, 3, 6000);
+  const lienzo2d = (w, h, pintar) => { const c = document.createElement("canvas"); c.width = w; c.height = h; pintar(c.getContext("2d"), w, h); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t; };
+  const ambiente = lienzo2d(512, 256, (g, w, h) => { const l = g.createLinearGradient(0, 0, 0, h); l.addColorStop(0, "#6a5a48"); l.addColorStop(.5, "#2c2018"); l.addColorStop(1, "#0a0605"); g.fillStyle = l; g.fillRect(0, 0, w, h); g.fillStyle = "#fff6dd"; for (const x of [90, 256, 420]) g.fillRect(x - 34, 14, 68, 22); g.fillStyle = "#7fa8d8"; g.fillRect(10, 95, 22, 50); g.fillRect(480, 95, 22, 50); });
+  ambiente.mapping = T.EquirectangularReflectionMapping;
+  const reflejo = new T.PMREMGenerator(r).fromEquirectangular(ambiente).texture; escena.environment = reflejo;
+  const fieltro = lienzo2d(512, 256, (g, w, h) => { g.fillStyle = "#13774a"; g.fillRect(0, 0, w, h); for (let i = 0; i < 14000; i++) { g.fillStyle = Math.random() < .5 ? "#ffffff0d" : "#00000014"; g.fillRect(Math.random() * w, Math.random() * h, 1.5, 1.5); } g.strokeStyle = "#ffffff55"; g.lineWidth = 1.2; g.beginPath(); g.moveTo(128, 0); g.lineTo(128, h); g.stroke(); g.beginPath(); g.arc(128, h / 2, 44, Math.PI / 2, -Math.PI / 2); g.stroke(); g.fillStyle = "#fff9"; g.beginPath(); g.arc(128, h / 2, 2.5, 0, 7); g.arc(368, h / 2, 2.5, 0, 7); g.fill(); });
+  const veta = lienzo2d(256, 64, (g, w, h) => { g.fillStyle = "#5a2c14"; g.fillRect(0, 0, w, h); for (let i = 0; i < 120; i++) { g.strokeStyle = Math.random() < .5 ? "#2a1207aa" : "#8a4a2266"; g.lineWidth = Math.random() * 2; const y = Math.random() * h; g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(80, y + Math.random() * 8 - 4, 170, y + Math.random() * 8 - 4, w, y); g.stroke(); } });
+  const madera = new T.MeshPhysicalMaterial({map: veta, roughness: .32, clearcoat: .8, clearcoatRoughness: .2, envMapIntensity: .7});
+  const pano = new T.MeshStandardMaterial({map: fieltro, roughness: .95, envMapIntensity: .15}), goma = new T.MeshStandardMaterial({color: 0x0f6a40, roughness: .9, envMapIntensity: .15});
+  const negro = new T.MeshStandardMaterial({color: 0x050403, roughness: .9, envMapIntensity: .05}), cuero = new T.MeshStandardMaterial({color: 0x1c110b, roughness: .6}), laton = new T.MeshStandardMaterial({color: 0xd9a83f, metalness: .9, roughness: .25});
+  const malla = (geo, mat, x = 0, y = 0, z = 0, p = escena, sombra = true) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = sombra; m.receiveShadow = true; p.add(m); return m; };
+  const caja = (a, b, c) => new T.BoxGeometry(a, b, c);
+  const suelo = malla(new T.PlaneGeometry(5000, 5000), new T.MeshStandardMaterial({map: lienzo2d(512, 512, (g, w) => { for (let i = 0; i < 16; i++) { g.fillStyle = i % 2 ? "#2b1a10" : "#32200f"; g.fillRect(0, i * 32, w, 31); } }), roughness: .7, envMapIntensity: .2}), 0, -290, 0, escena, false);
+  suelo.rotation.x = -Math.PI / 2; suelo.material.map.wrapS = suelo.material.map.wrapT = T.RepeatWrapping; suelo.material.map.repeat.set(5, 5);
+  const tapete = malla(new T.PlaneGeometry(W + 36, H + 36), pano, 0, 0, 0, escena, false); tapete.rotation.x = -Math.PI / 2;
+  malla(caja(W + 110, 60, H + 110), madera, 0, -32, 0);
+  for (const s of [-1, 1]) {                             // bandas y marco de madera, dejando libres las troneras
+    for (const x of [-W / 4, W / 4]) { malla(caja(W / 2 - 44, 15, 14), goma, x, 7.5, s * (H / 2 + 7)); }
+    malla(caja(14, 15, H - 46), goma, s * (W / 2 + 7), 7.5, 0);
+    for (const x of [-W / 4, W / 4]) malla(caja(W / 2 - 40, 24, 40), madera, x, 9, s * (H / 2 + 34));
+    malla(caja(40, 24, H - 42), madera, s * (W / 2 + 34), 9, 0);
+    for (const x of [-300, -200, -100, 100, 200, 300]) malla(new T.CylinderGeometry(3, 3, 1, 4), laton, x, 21.4, s * (H / 2 + 34));
+    for (const z of [-100, 0, 100]) malla(new T.CylinderGeometry(3, 3, 1, 4), laton, s * (W / 2 + 34), 21.4, z);
+  }
+  for (const [x, y] of TRONERAS) { const px = x - W / 2 + (x === 0 ? -9 : x === W ? 9 : 0), pz = y - H / 2 + (y <= 0 ? -9 : 9);
+    malla(new T.CylinderGeometry(23, 23, 1, 32), negro, px, .5, pz, escena, false);
+    const aro = malla(new T.TorusGeometry(25, 5, 10, 32), cuero, px, 15, pz); aro.rotation.x = Math.PI / 2;
+    malla(new T.CylinderGeometry(24, 18, 40, 24, 1, true), cuero, px, -2, pz, escena, false).material.side = T.DoubleSide; }
+  for (const x of [-390, 390]) for (const z of [-190, 190]) { malla(new T.CylinderGeometry(30, 20, 230, 20), madera, x, -175, z); malla(new T.CylinderGeometry(26, 26, 12, 20), laton, x, -284, z); }
+  for (const x of [-230, 0, 230]) { malla(new T.CylinderGeometry(30, 84, 52, 32, 1, true), new T.MeshStandardMaterial({color: 0x0f4a30, side: T.DoubleSide, roughness: .4, metalness: .3}), x, 470, 0, escena, false); malla(new T.SphereGeometry(20, 16, 16), new T.MeshBasicMaterial({color: 0xfff2cc}), x, 455, 0, escena, false); malla(new T.CylinderGeometry(2, 2, 260, 6), laton, x, 625, 0, escena, false); }
+  const lamparas = [-230, 0, 230].map((x, i) => { const s = new T.SpotLight(0xfff0d4, 2.6, 1300, 1.0, .65, 0); s.position.set(x, 500, 0); s.target.position.set(x, 0, 0); if (i === 1) s.angle = 1.15; s.castShadow = true; s.shadow.mapSize.set(1024, 1024); s.shadow.bias = -.0006; s.shadow.camera.near = 100; s.shadow.camera.far = 900; escena.add(s, s.target); return s; });
+  escena.add(new T.HemisphereLight(0xfff2e0, 0x201008, .35));
+  for (const [x, z, giro] of [[0, -900, 0], [-1200, 0, 1.57], [1200, 0, -1.57]]) { const q = new T.Group(); q.position.set(x, 120, z); q.rotation.y = giro; escena.add(q); malla(caja(300, 190, 12), laton, 0, 0, 0, q, false); malla(new T.PlaneGeometry(272, 162), new T.MeshBasicMaterial({map: lienzo2d(272, 162, (g, w, h) => { const l = g.createLinearGradient(0, 0, 0, h); l.addColorStop(0, "#1d3a5c"); l.addColorStop(1, "#8a4a2a"); g.fillStyle = l; g.fillRect(0, 0, w, h); g.fillStyle = "#ffd35a"; g.font = "900 30px system-ui"; g.textAlign = "center"; g.fillText(["CASA UGP", "PHOENIX", "BILLAR CLUB"][z ? 2 : x > 0 ? 1 : 0], w / 2, h / 2 + 10); })}), 0, 0, 7, q, false); }
+
+  // bolas
+  const textura = n => lienzo2d(512, 256, (g, w, h) => {
+    const c = COL[n > 8 ? n - 8 : n]; g.fillStyle = n > 8 ? "#f4efe0" : c; g.fillRect(0, 0, w, h);
+    if (n > 8) { g.fillStyle = c; g.fillRect(0, 62, w, 132); }
+    if (n) for (const x of [128, 384]) { g.fillStyle = "#f7f3e6"; g.beginPath(); g.arc(x, 128, 38, 0, 7); g.fill(); g.fillStyle = "#111"; g.font = "900 46px system-ui"; g.textAlign = "center"; g.fillText(n, x, 145); if (n === 6 || n === 9) g.fillRect(x - 15, 152, 30, 5); }
+    else { g.fillStyle = "#c92a2a"; for (const [x, y] of [[64, 128], [192, 128], [320, 128], [448, 128], [256, 14], [256, 242]]) { g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill(); } }
+  });
+  const esfera = new T.SphereGeometry(R, 40, 28);
+  const bolas = Array.from({length: 16}, (_, n) => { const m = malla(esfera, new T.MeshPhysicalMaterial({map: textura(n), roughness: .09, clearcoat: 1, clearcoatRoughness: .06, envMapIntensity: .85}), 0, R, 0); m.rotation.set(Math.random() * 6, Math.random() * 6, 0); m.userData = {x: null, y: 0, hundida: 0}; return m; });
+  // taco: la punta queda en el origen y el mango hacia -X
+  const taco = new T.Group(); escena.add(taco); const eje = new T.Group(); taco.add(eje); const vara = new T.Group(); eje.add(vara);
+  const tramo = (desde, largo, r1, r2, mat) => { const m = malla(new T.CylinderGeometry(r1, r2, largo, 18), mat, -desde - largo / 2, 0, 0, vara); m.rotation.z = -Math.PI / 2; return m; };
+  tramo(0, 4, 2.6, 2.6, new T.MeshStandardMaterial({color: 0x2a6fb0, roughness: .9})); tramo(4, 9, 2.65, 2.75, new T.MeshStandardMaterial({color: 0xf2eee2, roughness: .35}));
+  tramo(13, 250, 2.75, 4.6, new T.MeshPhysicalMaterial({color: 0xe3b778, roughness: .3, clearcoat: .8})); tramo(263, 8, 4.7, 4.7, laton); tramo(271, 150, 4.7, 6.4, madera); tramo(421, 70, 6.4, 6.6, new T.MeshStandardMaterial({color: 0x17120f, roughness: .8})); tramo(491, 8, 6.6, 6.2, laton);
+  // guia de tiro
+  const linea = new T.Line(new T.BufferGeometry(), new T.LineBasicMaterial({color: 0xffffff, transparent: true, opacity: .85}));
+  const salida = new T.Line(new T.BufferGeometry(), new T.LineBasicMaterial({color: 0xffd35a})), desvio = new T.Line(new T.BufferGeometry(), new T.LineBasicMaterial({color: 0x7fd8ff}));
+  const fantasma = new T.Mesh(new T.RingGeometry(R - 1.4, R, 36), new T.MeshBasicMaterial({color: 0xffffff, side: T.DoubleSide})); fantasma.rotation.x = -Math.PI / 2;
+  const marca = new T.Mesh(new T.SphereGeometry(1.5, 10, 10), new T.MeshBasicMaterial({color: 0x1f8fff, depthTest: false})); marca.renderOrder = 3;
+  escena.add(linea, salida, desvio, fantasma, marca);
+  const P = (x, y, h = R) => new T.Vector3(x - W / 2, h, y - H / 2);
+  const rayo = new T.Raycaster(), plano = new T.Plane(new T.Vector3(0, 1, 0), -R);
+  const pos = new T.Vector3(-700, 500, 0), mirar = new T.Vector3(), eje3 = new T.Vector3(), arribaCam = new T.Vector3(0, 1, 0);
+  return {
+    punto(ev) { const b = lienzo.getBoundingClientRect(); rayo.setFromCamera({x: (ev.clientX - b.left) / b.width * 2 - 1, y: -(ev.clientY - b.top) / b.height * 2 + 1}, cam); const q = rayo.ray.intersectPlane(plano, new T.Vector3()); return q && [q.x + W / 2, q.z + H / 2]; },
+    dibujar(dt) {
+      const w = lienzo.clientWidth, h = lienzo.clientHeight;
+      if (lienzo.width !== Math.floor(w * r.getPixelRatio()) || lienzo.height !== Math.floor(h * r.getPixelRatio())) { r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+      for (const q of vista) {
+        const m = bolas[q.n], u = m.userData;
+        if (q.fuera) { u.hundida += dt; m.position.y = R - u.hundida * 90; m.visible = u.hundida < .35; u.x = null; continue; }
+        u.hundida = 0; m.visible = true;
+        if (u.x !== null) {                              // la bola gira segun su efecto real: puede patinar o girar hacia atras
+          const quieta = !anim || golpeando, ux = quieta ? 0 : q.ux, uy = quieta ? 0 : q.uy, v = Math.hypot(ux, uy), pasos = dt * 60;
+          if (v > .02) { eje3.set(uy, 0, -ux).normalize(); m.rotateOnWorldAxis(eje3, v * pasos / R); }
+          if (!quieta && Math.abs(q.w) > .02) m.rotateOnWorldAxis(arribaCam, q.w * pasos / R);
+          const dx = q.x - u.x, dz = q.y - u.y, d = Math.hypot(dx, dz);
+          if (quieta && d > .01 && d < 40) { eje3.set(dz, 0, -dx).normalize(); m.rotateOnWorldAxis(eje3, d / R); }
+        }
+        u.x = q.x; u.y = q.y; m.position.set(q.x - W / 2, R, q.y - H / 2);
+      }
+      const blanca = vista[0], dx = Math.cos(mira.a), dz = Math.sin(mira.a), apuntando = miTurno();
+      const g = golpeando, cueA = g ? g.tiro.a : mira.a, bx = g ? g.x : blanca.x, by = g ? g.y : blanca.y;
+      taco.visible = !!(apuntando || g);
+      if (taco.visible) {
+        const t = g ? g.tiro : mira, elev = .085 + (t.el || 0) * Math.PI / 180;
+        const lado = (t.sx || 0) * R * .55, alto = (t.sy || 0) * R * .55;
+        taco.position.set(bx - W / 2 - Math.sin(cueA) * lado, R + alto, by - H / 2 + Math.cos(cueA) * lado);
+        taco.rotation.y = -cueA; eje.rotation.z = -elev;
+        const jalon = g ? (g.t < .13 ? (g.desde || 40) * (1 - g.t / .13) - 3 * (g.t / .13) : -3 - Math.min(18, (g.t - .13) * 90)) : mira.f * 105 + 3 + (mira.f < .02 ? Math.sin(performance.now() / 380) * 2.5 + 2.5 : 0);
+        vara.position.x = -R - Math.max(-22, jalon); vara.visible = !g || g.t < .6;
+      }
+      linea.visible = !!apuntando; salida.visible = desvio.visible = fantasma.visible = false; marca.visible = !!apuntando;
+      if (apuntando) {
+        const p = trayectoria(vista, {...mira, f: mira.f > .04 ? 1.2 + mira.f * (VMAX - 1.2) : 11});
+        linea.geometry.dispose(); linea.geometry = new T.BufferGeometry().setFromPoints(p.puntos.map(q => P(q[0], q[1])));
+        if (p.toca) {
+          fantasma.visible = salida.visible = desvio.visible = true; fantasma.position.copy(P(p.fantasma[0], p.fantasma[1], 1.5));
+          salida.geometry.dispose(); salida.geometry = new T.BufferGeometry().setFromPoints([P(p.toca.x, p.toca.y), P(p.toca.x + p.objeto[0] * 75, p.toca.y + p.objeto[1] * 75)]);
+          const l = Math.hypot(...p.sigue), k = Math.min(60, l * 9) / (l || 1); desvio.geometry.dispose(); desvio.geometry = new T.BufferGeometry().setFromPoints([P(...p.fantasma), P(p.fantasma[0] + p.sigue[0] * k, p.fantasma[1] + p.sigue[1] * k)]);
+        }
+        const sx = mira.sx * .55, sy = mira.sy * .55, f = Math.sqrt(Math.max(0, 1 - sx * sx - sy * sy));
+        marca.position.set(blanca.x - W / 2 + (-dx * f - dz * sx) * R, R + sy * R, blanca.y - H / 2 + (-dz * f + dx * sx) * R);
+      }
+      // camaras
+      const estrecha = Math.max(1, 1.55 / cam.aspect);
+      const fx = bx - W / 2, fz = by - H / 2;
+      let p, m, fov = 42;
+      if (camara === "taco") { const d = 205 + (mira.el || 0) * 1.5; p = [fx - Math.cos(cueA) * d, 72 + (mira.el || 0) * 3, fz - Math.sin(cueA) * d]; m = [fx + Math.cos(cueA) * 120, 0, fz + Math.sin(cueA) * 120]; fov = 50; }
+      else if (camara === "jugador") { p = [fx - Math.cos(cueA) * 420, 300, fz - Math.sin(cueA) * 420]; m = [fx + Math.cos(cueA) * 90, 0, fz + Math.sin(cueA) * 90]; }
+      else if (camara === "cenital") { p = [0, 1040 * estrecha, 1]; m = [0, 0, 0]; }
+      else if (camara === "lateral") { p = [0, 440 * estrecha, 800 * estrecha]; m = [0, -20, 0]; }
+      else if (camara === "esquina") { p = [-640 * estrecha, 470 * estrecha, 520 * estrecha]; m = [0, -40, 0]; }
+      else if (camara === "seguir") { const q = vista[0], v = anim ? Math.hypot(q.vx, q.vy) : 0; if (anim && v > .4) this.dir = Math.atan2(q.vy, q.vx); const a = anim && this.dir !== undefined ? this.dir : mira.a, x = (anim ? q.x - W / 2 : fx), z = (anim ? q.y - H / 2 : fz); p = [x - Math.cos(a) * 190, 120, z - Math.sin(a) * 190]; m = [x + Math.cos(a) * 60, 0, z + Math.sin(a) * 60]; fov = 52; }
+      else { p = [Math.cos(orbita.az) * Math.cos(orbita.alt) * orbita.dist, Math.sin(orbita.alt) * orbita.dist, Math.sin(orbita.az) * Math.cos(orbita.alt) * orbita.dist]; m = [0, 0, 0]; }
+      const suave = arrastre && camara !== "seguir" ? 1 : Math.min(1, dt * (camara === "seguir" ? 3.5 : 6));
+      pos.lerp(eje3.set(...p), suave); mirar.lerp(eje3.set(...m), suave);
+      cam.position.copy(pos); cam.up.set(0, 1, 0); if (camara === "cenital") cam.up.set(0, 0, -1); cam.lookAt(mirar);
+      if (Math.abs(cam.fov - fov) > .2) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 6); cam.updateProjectionMatrix(); }
+      r.render(escena, cam);
+    }
+  };
+}
+
+// ================================================================ BUCLE
+let antes = performance.now(), resto = 0;
+function avanzar(dt) {
+  if (espacio && miTurno()) { mira.f = Math.min(1, mira.f + dt * .75); pintarFuerza(); }
+  if (golpeando) {
+    const g = golpeando; if (g.desde === undefined) g.desde = 20 + (g.tiro.f / VMAX) * 100;
+    const previo = g.t; g.t += dt;
+    if (previo < .13 && g.t >= .13) { golpear(anim, g.tiro); sonar("taco", g.tiro.f / VMAX); g.lanzado = true; resto = 0; }
+    if (g.t > .6) golpeando = null;
+  }
+  if (anim && (!golpeando || golpeando.lanzado)) {
+    resto += dt * 60; let vivo = true;
+    while (resto >= 1 && vivo) { vivo = paso(anim, [], sonar); resto--; }
+    vista = anim;
+    if (!vivo) { anim = null; golpeando = null; vista = mover(E.bolas); panel(); }
   }
 }
-function ciclo() {
-  if (anim) { const ok = paso(anim, []); vista = anim; if (!ok) { anim = null; vista = mover(E.bolas); panel(); } }
-  dibujar(); requestAnimationFrame(ciclo);
+function ciclo(ahora) {
+  const dt = Math.min(.05, (ahora - antes) / 1000); antes = ahora;
+  if (E) { avanzar(dt); vista3d?.dibujar(dt); }
+  requestAnimationFrame(ciclo);
 }
 setInterval(() => {
   if (!E || anim) return;
   const e = mesa === casa ? E : traer(casa);
   if (e.fin || !e.jugadores[e.turno]?.bot || e.jugadores.find(j => !j.bot)?.id !== yo.id) return;
-  const t = pensar(e), n = resolver(e, t.a, t.f);
+  const n = resolver(e, pensar(e));
   if (mesa === casa) guardar(n); else guardarEn(casa, n);
-}, 1200);
+}, 1800);
 setInterval(() => { if (E && !anim && abandonada(E)) panel(); }, 15000);
-
-function iniciar(e) { E = e; visto = e.num; vista = mover(e.bolas); anim = null; panel(); }
-function leer(v) { try { const e = JSON.parse(v); return e && e.bolas ? e : vacio(); } catch { return vacio(); } }
 function sinConexion() { if (E) return; iniciar(vacio()); $("info").textContent = "Sin conexión con WorkAdventure: puedes jugar solo o contra la PC"; }
 
-if (location.search.includes("prueba")) {
-  let fin = 0, mal = 0;
-  for (let p = 0; p < 15; p++) {
+if (prueba) {
+  const res = [], ok = (n, c) => res.push((c ? "ok " : "FALLA ") + n);
+  const tiro = (t, con = true) => { const b = mover(con ? [{n: 0, x: 150, y: 200}, {n: 1, x: 320, y: 200}] : [{n: 0, x: 400, y: 200}]); golpear(b, t); let minY = 200, maxY = 200; for (let i = 0; i < 2000 && paso(b, []); i++) { minY = Math.min(minY, b[0].y); maxY = Math.max(maxY, b[0].y); } return {b, minY, maxY}; };
+  const luego = sy => { const b = mover([{n: 0, x: 150, y: 200}, {n: 1, x: 320, y: 200}]); golpear(b, {a: 0, f: 7, sy}); for (let i = 0; i < 100; i++) paso(b, []); return b[0].x; };   // antes de que la otra bola vuelva de la banda
+  const corrido = luego(.9), centro = luego(-.15), retro = luego(-.9);
+  ok("corrido " + Math.round(corrido) + " centro " + Math.round(centro) + " retroceso " + Math.round(retro), corrido > centro + 25 && retro < centro - 40 && retro < 270);
+  const rebote = sx => { const b = mover([{n: 0, x: 650, y: 200}]); golpear(b, {a: 0, f: 8, sx, sy: .4}); let y = null; for (let i = 0; i < 300; i++) { paso(b, []); if (b[0].vx < 0 && b[0].x < 700) { y = b[0].y; break; } } return y; };
+  const der = rebote(.9), izq = rebote(-.9), nada = rebote(0);
+  ok("efecto lateral en banda izq " + Math.round(izq) + " sin " + Math.round(nada) + " der " + Math.round(der), der > nada + 10 && izq < nada - 10);
+  const recto = tiro({a: 0, f: 6, sx: 1, el: 0}, false), masse = tiro({a: 0, f: 6, sx: 1, el: 50}, false);
+  ok("curva con taco elevado " + Math.round(masse.maxY - recto.maxY), masse.maxY - recto.maxY > 15);
+  let fin = 0, mal = 0, largo = 0;
+  for (let p = 0; p < 10; p++) {
     let e = vacio(); e.jugadores = ["A", "B", "C", "D"].slice(0, 2 + p % 3).map(n => ({id: n, nombre: n}));
     const turnos = new Set();
-    for (let t = 0; t < 400 && !e.fin; t++) {
-      turnos.add(e.turno); const k = pensar(e); e = resolver(e, k.a, k.f);
-      if (e.bolas.some(q => !q.fuera && !(q.x >= 0 && q.x <= W && q.y >= 0 && q.y <= H))) mal++;
-    }
-    if (e.fin) fin++;
-    if (turnos.size !== e.jugadores.length) mal += 1000;       // todos deben tener turno
+    for (let t = 0; t < 500 && !e.fin; t++) { turnos.add(e.turno); const k = pensar(e); if (p === 0) { k.sx = Math.random() * 2 - 1; k.sy = Math.random() * 2 - 1; k.el = Math.random() * 50; } e = resolver(e, k); if (e.bolas.some(q => !q.fuera && !(q.x >= 0 && q.x <= W && q.y >= 0 && q.y <= H))) mal++; }
+    if (e.fin) fin++; if (turnos.size !== e.jugadores.length) mal++;
   }
-  const e = vacio(); e.jugadores = [{...yo}, {id: "pc", nombre: "PC", bot: true}]; iniciar(e); apunta = {x: 200, y: 200, a: 0, f: 9};
-  document.title = "PRUEBA fin " + fin + "/15 fuera " + mal;
+  ok("partidas terminadas " + fin + "/10 errores " + mal, fin >= 8 && !mal);
+  document.title = "PRUEBA " + res.join(" | ");
+}
+try { vista3d = await crear3d(); }
+catch (err) { console.error(err); $("info").textContent = "No se pudieron cargar los gráficos 3D"; if (prueba) document.title += " | 3D FALLA " + err.message; }
+if (prueba) {
+  const q = new URLSearchParams(location.search), e = vacio(); e.jugadores = [{...yo}, {id: "pc", nombre: "PC", bot: true}]; iniciar(e);
+  camara = q.get("cam") || "taco"; mira.a = 0; mira.f = .35; mira.sx = .6; mira.sy = -.5; pintarBola(); pintarFuerza(); panel();
+  if (q.has("tiro")) { const n = resolver(E, {a: .004, f: 20}); E = n; actualizar(); for (let i = 0; i < 52; i++) { avanzar(1 / 60); vista3d?.dibujar(1 / 60); } }
+  for (let i = 0; i < 40; i++) vista3d?.dibujar(.05);
+  if (vista3d && !document.title.includes("3D")) document.title += " | 3D ok";
 } else {
+  requestAnimationFrame(ciclo);
   let origen = "https://play.workadventu.re";
   try { if (document.referrer) origen = new URL(document.referrer).origin; } catch {}
-  const s = document.createElement("script");
-  s.src = origen + "/iframe_api.js";
+  const s = document.createElement("script"); s.src = origen + "/iframe_api.js";
   s.onerror = sinConexion;
   s.onload = () => WA.onInit().then(() => {
-    identificar();
-    iniciar(traer(mesa));
-    MESAS.forEach((_, i) => WA.state.onVariableChange(PREFIJO + (i + 1)).subscribe(v => {
-      if (PREFIJO + (i + 1) === mesa) { E = leer(v); actualizar(); } else pintarMesas(E);
-    }));
+    identificar(); iniciar(traer(mesa));
+    MESAS.forEach((_, i) => WA.state.onVariableChange(PREFIJO + (i + 1)).subscribe(v => { if (PREFIJO + (i + 1) === mesa) { E = leer(v); actualizar(); } else pintarMesas(); }));
   });
   document.head.appendChild(s);
   setTimeout(sinConexion, 5000);
 }
-const espera = setInterval(() => { if (E) { clearInterval(espera); ciclo(); } }, 100);
 </script>
 </body>
 </html>
