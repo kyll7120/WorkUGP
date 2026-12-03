@@ -37,7 +37,7 @@ const TOTAL = 12;
 function dado(semilla) { let s = semilla >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
 const caja = (x, z, w, d, top, color, extra) => ({x, z, w, d, top, h: 1.4, color, ...extra});
 const NIVELES = [
-  { nombre: "PUERTAS LOCAS", tipo: "carrera", regla: "¡Embiste las puertas! Solo algunas se rompen.", pasa: .75, tiempo: 100, meta: -88, color: 0xff9ecb,
+  { nombre: "PUERTAS LOCAS", tipo: "carrera", regla: "¡Embiste las puertas! Solo algunas se rompen.", pasa: .75, tiempo: 75, meta: -88, color: 0xff9ecb,
     armar(semilla) {
       const r = dado(semilla), c = [caja(0, -42, 22, 100, 0, 0xffc2dd)];
       [-18, -34, -50, -66].forEach((z, f) => { const bien = new Set(); while (bien.size < (f < 2 ? 3 : 2)) bien.add(Math.floor(r() * 5));
@@ -45,7 +45,7 @@ const NIVELES = [
         for (const x of [-11.1, -6.6, -2.2, 2.2, 6.6, 11.1]) c.push(caja(x, z, .5, 1.2, 4.2, 0xffffff, {h: 4.2})); });
       return {cajas: c, barras: [], pendulos: [], bolas: [], puntos: [0, -22, -38, -54, -70]};
     } },
-  { nombre: "MOLINOS Y PÉNDULOS", tipo: "carrera", regla: "Salta las barras, esquiva las bolas y no te caigas.", pasa: .7, tiempo: 110, meta: -108, color: 0x9be8ff,
+  { nombre: "MOLINOS Y PÉNDULOS", tipo: "carrera", regla: "Salta las barras, esquiva las bolas y no te caigas.", pasa: .7, tiempo: 80, meta: -108, color: 0x9be8ff,
     armar() {
       const c = [caja(0, -4, 18, 22, 0, 0xbdeeff), caja(0, -28, 18, 22, 0, 0x9be8ff), caja(0, -50, 6, 18, 0, 0xffe08a),
         caja(0, -70, 18, 18, 0, 0xbdeeff), caja(0, -84, 5, 6, 0, 0x4ee07a, {mueve: {amp: 5.5, vel: 1.1}}), caja(0, -92, 5, 6, 0, 0x4ee07a, {mueve: {amp: 5.5, vel: 1.1, fase: 2.4}}), caja(0, -106, 18, 18, 0, 0xbdeeff)];
@@ -53,13 +53,13 @@ const NIVELES = [
       return {cajas: c, barras: [{x: 0, z: -4, y: .7, largo: 7.5, vel: 1.1}, {x: -3.5, z: -28, y: .7, largo: 6, vel: -1.35}, {x: 4.5, z: -33, y: .7, largo: 5, vel: 1.5}, {x: 0, z: -70, y: .7, largo: 8, vel: .95}],
         pendulos: [{z: -45, amp: 6, vel: 1.6, fase: 0}, {z: -52, amp: 6, vel: 1.9, fase: 2}, {z: -102, amp: 8, vel: 1.4, fase: 1}], bolas: [], puntos: [0, -22, -43, -65, -100]};
     } },
-  { nombre: "EL PISO SE ACABA", tipo: "supervivencia", regla: "Las baldosas desaparecen al pisarlas. ¡No dejes de moverte!", pasa: .55, tiempo: 100, color: 0xc9a0ff,
+  { nombre: "EL PISO SE ACABA", tipo: "supervivencia", regla: "Las baldosas desaparecen al pisarlas. ¡No dejes de moverte!", pasa: .55, tiempo: 60, color: 0xc9a0ff,
     armar() {
       const c = [];
       [[0, 0xff8ad8], [-7, 0xffd23f], [-14, 0x35dbd0]].forEach(([y, col], p) => { for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) if (i * i + j * j <= 20) c.push(caja(i * 2.3, j * 2.3, 2.2, 2.2, y, col, {h: .5, baldosa: "t" + p + "_" + i + "_" + j})); });
       return {cajas: c, barras: [], pendulos: [], bolas: [], puntos: [0]};
     } },
-  { nombre: "FINAL: LA CIMA DE LA CORONA", tipo: "final", regla: "Sube la montaña. ¡El primero que toque la corona gana!", pasa: 0, tiempo: 130, meta: -92, color: 0xffd23f,
+  { nombre: "FINAL: LA CIMA DE LA CORONA", tipo: "final", regla: "Sube la montaña. ¡El primero que toque la corona gana!", pasa: 0, tiempo: 90, meta: -92, color: 0xffd23f,
     armar() {
       const c = [caja(0, 0, 16, 16, 0, 0xffe9a8)];
       for (let i = 0; i < 6; i++) c.push(caja(0, -13 - i * 10, 14 - i, 10, 1.2 * (i + 1), i % 2 ? 0xffc2dd : 0xbdeeff, {h: 1.4 + 1.2 * (i + 1)}));
@@ -94,37 +94,44 @@ function preparar(M) {                                          // arma el nivel
   }
   s.vivos.forEach((tk, i) => { const p = M.gente.get(tk); if (p && esMio(M, p) && p.ronda !== s.ronda * 1 + s.id * 10) { colocar(M, p, i); p.ronda = s.ronda + s.id * 10; } });
 }
-function empezarShow(M) {
+const INTRO = 3.5;
+const cupoDe = (s, quedan) => { const n = NIVELES[s.ronda]; if (n.tipo === "final" || s.solo && n.tipo === "supervivencia") return 1; return Math.max(1, Math.min(quedan - (quedan > 1 ? 1 : 0), Math.round(s.vivos.length * n.pasa))); };
+function empezarShow(M, mapa = -1) {
+  const solo = !!NIVELES[mapa];
   const humanos = [...M.gente.values()].filter(p => !p.bot);
   for (const p of [...M.gente.values()]) if (p.bot) M.gente.delete(p.tk);
   for (let i = humanos.length; i < TOTAL; i++) { const p = nuevo("~" + i, NOMBRES[i % NOMBRES.length], COLORES[(i * 3 + 1) % COLORES.length], i % 6, true); M.gente.set(p.tk, p); }
   const lista = [...M.gente.keys()];
-  M.show = {h: M.miTk, id: (M.show.id + 1 + Math.floor(Math.random() * 900)) % 100000, fase: "intro", ronda: 0, t: 0, lista, vivos: lista, pasan: [], campeon: null};
+  M.show = {h: M.miTk, id: (M.show.id + 1 + Math.floor(Math.random() * 900)) % 100000, fase: "intro", ronda: solo ? mapa : 0, solo, t: 0, cierre: 0, lista, vivos: lista, pasan: [], campeon: null};
   preparar(M);
 }
 function arbitrar(M, dt) {                                      // solo el anfitrion
   const s = M.show; s.t += dt;
-  if (s.fase === "intro" && s.t > 6) { s.fase = "juego"; s.t = 0; }
+  if (s.fase === "intro" && s.t > INTRO) { s.fase = "juego"; s.t = 0; s.cierre = 0; }
   else if (s.fase === "juego") {
     const n = NIVELES[s.ronda];
     const quedan = s.vivos.filter(tk => M.gente.has(tk));
-    const cupo = n.tipo === "final" ? 1 : Math.max(1, Math.min(quedan.length - (quedan.length > 1 ? 1 : 0), Math.round(s.vivos.length * n.pasa)));
+    const cupo = cupoDe(s, quedan.length);
     const listoRonda = p => p && p.ronda === s.ronda + s.id * 10;
+    const personas = quedan.filter(tk => !M.gente.get(tk).bot);
+    const ocupadas = personas.filter(tk => { const p = M.gente.get(tk); return !(listoRonda(p) && (p.meta || p.fuera)); });
+    s.cierre = personas.length && !ocupadas.length ? (s.cierre || 0) + dt : 0;
+    const yaEsta = !M.sinPrisa && (s.cierre > 1.5 || !personas.length && s.t > 8);
     let pasan = null;
     if (n.tipo === "supervivencia") {
       const arriba = quedan.filter(tk => !(listoRonda(M.gente.get(tk)) && M.gente.get(tk).fuera));
-      if (arriba.length <= cupo || s.t > n.tiempo) { s.pasan = arriba.length ? arriba.slice(0, Math.max(cupo, 1)) : quedan.slice(0, 1); if (s.t > n.tiempo) s.pasan = arriba; pasan = s.pasan; }
+      if (arriba.length <= cupo || s.t > n.tiempo || yaEsta) { s.pasan = !arriba.length ? quedan.slice(0, 1) : s.t > n.tiempo && !s.solo ? arriba : arriba.slice(0, cupo); pasan = s.pasan; }
       else s.pasan = [];
     } else {
       for (const tk of quedan) { const p = M.gente.get(tk); if (listoRonda(p) && p.meta && !s.pasan.includes(tk)) s.pasan.push(tk); }
-      if (s.pasan.length >= cupo || s.t > n.tiempo || !quedan.length) {
+      if (s.pasan.length >= cupo || s.t > n.tiempo || !quedan.length || yaEsta) {
         const resto = quedan.filter(tk => !s.pasan.includes(tk)).sort((a, b) => M.gente.get(a).z - M.gente.get(b).z);
         pasan = s.pasan = s.pasan.concat(resto).slice(0, cupo);
       }
     }
-    if (pasan) { s.t = 0; if (n.tipo === "final" || pasan.length <= 1) { s.fase = "campeon"; s.campeon = pasan[0] || null; } else s.fase = "resultados"; }
-  } else if (s.fase === "resultados" && s.t > 7) { s.fase = "intro"; s.t = 0; s.ronda++; s.vivos = s.pasan; s.pasan = []; if (s.vivos.length <= 3) s.ronda = 3; }
-  else if (s.fase === "campeon" && s.t > 12) { s.fase = "sala"; s.t = 0; s.ronda = -1; s.vivos = []; s.lista = []; for (const p of [...M.gente.values()]) if (p.bot) M.gente.delete(p.tk); }
+    if (pasan) { s.t = 0; if (n.tipo === "final" || pasan.length <= 1 || s.solo) { s.fase = "campeon"; s.campeon = pasan[0] || null; } else s.fase = "resultados"; }
+  } else if (s.fase === "resultados" && s.t > 3.5) { s.fase = "intro"; s.t = 0; s.ronda++; s.vivos = s.pasan; s.pasan = []; if (s.vivos.length <= 3) s.ronda = 3; }
+  else if (s.fase === "campeon" && s.t > 7) { s.fase = "sala"; s.t = 0; s.ronda = -1; s.vivos = []; s.lista = []; for (const p of [...M.gente.values()]) if (p.bot) M.gente.delete(p.tk); }
   preparar(M);
 }
 function accion(M, p, que) {
@@ -139,7 +146,7 @@ function aplicar(M, m) {
   if (m.t === "romper") { if (typeof m.k === "string" && !M.rotas.has(m.k)) { M.rotas.set(m.k, M.t); if (m.k[0] === "d") M.avisar({t: "rota", k: m.k}); } return; }
   const p = M.gente.get(m.a);
   if (m.t === "empujon" && p && esMio(M, p) && Number.isFinite(m.dx) && Number.isFinite(m.dz)) { p.vx += m.dx; p.vz += m.dz; p.vy = Math.max(p.vy, 3.5); p.ko = Math.max(p.ko, .4); p.suelo = false; }
-  if (m.t === "empezar" && soyAnfitrion(M) && M.show.fase === "sala") empezarShow(M);
+  if (m.t === "empezar" && soyAnfitrion(M) && M.show.fase === "sala") empezarShow(M, Number.isInteger(m.nivel) ? m.nivel : -1);
 }
 function romper(M, k) { if (M.rotas.has(k)) return; aplicar(M, {t: "romper", k}); M.enviar({t: "romper", k}); }
 function golpear(M, p, vx, vz, vy, ko, txt) { if ((p.golpeado || 0) > M.t) return; p.golpeado = M.t + .8; p.vx = vx; p.vz = vz; p.vy = vy; p.ko = ko; p.suelo = false; M.avisar({t: "pop", txt, x: p.x, y: p.y + 3, z: p.z, s: "coco", p}); }
@@ -267,7 +274,7 @@ function anfitrionLibre(M) {                                    // si nadie diri
 // ================================================================ NAVEGADOR
 const $ = id => document.getElementById(id);
 const prueba = location.search.includes("prueba");
-let enRed = false, vista = null, audio = null, mirando = 0, htmlV = "", htmlI = "", htmlA = "", grande = ["", 0], faseVista = "", cuenta = -1;
+let elegido = -1, enRed = false, vista = null, audio = null, mirando = 0, htmlV = "", htmlI = "", htmlA = "", grande = ["", 0], faseVista = "", cuenta = -1;
 const guardar = (k, v) => { try { localStorage.setItem("elim_" + k, v); } catch {} };
 const traer = (k, d) => { try { return localStorage.getItem("elim_" + k) ?? d; } catch { return d; } };
 let miColor = +traer("color", COLORES[0]), miGorro = +traer("gorro", 0), coronas = +traer("coronas", 0), miNombre = "Tú";
@@ -298,7 +305,8 @@ const yo = () => M.gente.get(M.miTk);
 const hacer = q => { const p = yo(); if (p && enRonda(M, p.tk)) accion(M, p, q); };
 function pulsar(a) {
   if (a === "entrar") entrar(); else if (a === "salir") salir(); else if (a === "mirar") mirando++;
-  else if (a === "empezar") { if (soyAnfitrion(M)) empezarShow(M); else emitir({m: {t: "empezar"}}); }
+  else if (a === "empezar") { if (soyAnfitrion(M)) empezarShow(M, elegido); else emitir({m: {t: "empezar", nivel: elegido}}); }
+  else if (a.startsWith("mapa:")) elegido = +a.slice(5);
   else if (a.startsWith("color:")) { miColor = +a.slice(6); guardar("color", miColor); if (yo()) yo().color = miColor; }
   else if (a === "gorro") { miGorro = (miGorro + 1) % 6; guardar("gorro", miGorro); if (yo()) yo().sombrero = miGorro; }
   else hacer(a);
@@ -314,22 +322,22 @@ const chip = tk => { const p = M.gente.get(tk); return p ? `<span class="chip" s
 function paneles() {
   const s = M.show, p = yo(), b = (a, t, c = "") => `<button class="${c}" data-a="${a}">${t}</button>`;
   let v = "", i = "", acc = "", suave = false;
-  if (s.fase !== faseVista) { faseVista = s.fase; if (s.fase === "campeon") { SON.campeon(); if (s.campeon === M.miTk) { coronas++; guardar("coronas", coronas); } } }
+  if (s.fase !== faseVista) { faseVista = s.fase; if (s.fase === "campeon") { SON.campeon(); if (s.campeon === M.miTk && !s.solo) { coronas++; guardar("coronas", coronas); } } }
   if (!M.jugando) v = `<h1>LA GRAN ELIMINATORIA</h1><p>4 rondas, obstáculos y una sola corona. Tus coronas: <b>👑 ${coronas}</b></p>${b("entrar", "▶ Entrar", "o")}<p>${enRed ? "🟢 Multijugador, sin límite de jugadores" : "Modo práctica contra la PC"}</p>${s.fase !== "sala" ? "<p>Hay un show en curso: puedes entrar a mirar</p>" : ""}<p style="opacity:.85">WASD o flechas: correr · Espacio: saltar · J: lanzarse en plancha · K: empujar</p>`;
   else if (s.fase === "sala") {
     const humanos = [...M.gente.values()].filter(q => !q.bot);
-    v = `<h1>SALA DE ESPERA</h1><div>${humanos.map(q => chip(q.tk)).join("")}</div><p>${humanos.length} jugador(es). La PC completa hasta ${TOTAL}.</p><div>${COLORES.map(c => `<span class="col ${c === miColor ? "si" : ""}" data-a="color:${c}" style="background:#${c.toString(16).padStart(6, "0")}"></span>`).join("")}</div>${b("gorro", SOMBREROS[miGorro])}<br>${b("empezar", "🎬 ¡Empezar el show!", "o")}${b("salir", "Salir")}`;
+    v = `<h1>SALA DE ESPERA</h1><div>${humanos.map(q => chip(q.tk)).join("")}</div><p>${humanos.length} jugador(es). La PC completa hasta ${TOTAL}.</p><p style="margin:4px"><b>Elige qué jugar:</b></p><div>${[[-1, "🏆 Show completo (4 rondas)"], ...NIVELES.map((n, i) => [i, ["🚪", "🌀", "🧱", "👑"][i] + " " + n.nombre.replace("FINAL: ", "")])].map(([i, txt]) => b("mapa:" + i, (elegido === i ? "✔ " : "") + txt, elegido === i ? "v" : "")).join("")}</div><div>${COLORES.map(c => `<span class="col ${c === miColor ? "si" : ""}" data-a="color:${c}" style="background:#${c.toString(16).padStart(6, "0")}"></span>`).join("")}</div>${b("gorro", SOMBREROS[miGorro])}<br>${b("empezar", "🎬 ¡Empezar!", "o")}${b("salir", "Salir")}`;
   } else {
     const n = NIVELES[s.ronda], juego = enRonda(M, M.miTk) && !p?.fuera;
-    if (s.fase === "intro") { suave = true; v = `<h1>Ronda ${s.ronda + 1}: ${n.nombre}</h1><p style="font-size:15px">${n.regla}</p><p>${s.vivos.length} participantes · ${juego ? "¡Prepárate!" : "Eres espectador"}</p>`; const q = Math.ceil(6 - s.t); if (q <= 3 && q > 0) grande = [String(q), Date.now() + 300]; if (q !== cuenta) { cuenta = q; if (q <= 3 && q > 0) SON.pito(); } }
+    if (s.fase === "intro") { suave = true; v = `<h1>${s.solo ? "" : "Ronda " + (s.ronda + 1) + ": "}${n.nombre}</h1><p style="font-size:15px">${n.regla}</p><p>${s.vivos.length} participantes · ${juego ? "¡Prepárate!" : "Eres espectador"}</p>`; const q = Math.ceil(INTRO - s.t); if (q <= 3 && q > 0) grande = [String(q), Date.now() + 300]; if (q !== cuenta) { cuenta = q; if (q <= 3 && q > 0) SON.pito(); } }
     else if (s.fase === "juego") {
       if (cuenta !== 0) { cuenta = 0; SON.ya(); grande = ["¡YA!", Date.now() + 900]; }
-      const quedan = Math.max(0, Math.ceil(n.tiempo - s.t)), cupo = n.tipo === "final" ? 1 : Math.max(1, Math.round(s.vivos.length * n.pasa));
+      const quedan = Math.max(0, Math.ceil(n.tiempo - s.t)), cupo = cupoDe(s, s.vivos.length);
       i = `<b>${n.nombre}</b> · ⏱ ${quedan} s<br>` + (n.tipo === "supervivencia" ? `En pie: ${s.vivos.filter(tk => !M.gente.get(tk)?.fuera).length} (pasan ${cupo})` : n.tipo === "final" ? "¡Corre por la corona! 👑" : `Clasificados: ${s.pasan.length} / ${cupo}`) + (juego ? "" : " · 👀 mirando");
       if (juego) acc = b("saltar", "⤴ Saltar<br><small>espacio</small>", "v") + b("lanzarse", "🤸 Plancha<br><small>J</small>", "o") + b("empujar", "🫸 Empujar<br><small>K</small>", "r");
       else acc = b("mirar", "👀 Cambiar de jugador") + b("salir", "Salir");
     } else if (s.fase === "resultados") v = `<h1>${s.pasan.includes(M.miTk) ? "✅ ¡PASAS DE RONDA!" : s.vivos.includes(M.miTk) ? "❌ QUEDASTE FUERA" : "RESULTADOS"}</h1><p>Clasifican ${s.pasan.length}:</p><div>${s.pasan.map(chip).join("")}</div>`;
-    else v = `<h1>👑 ${s.campeon === M.miTk ? "¡GANASTE LA CORONA!" : "CAMPEÓN"}</h1><div style="font-size:24px">${chip(s.campeon)}</div><p>Tus coronas: 👑 ${coronas}</p>`;
+    else v = `<h1>👑 ${s.campeon === M.miTk ? "¡GANASTE LA CORONA!" : "CAMPEÓN"}</h1><div style="font-size:24px">${chip(s.campeon)}</div><p>Tus coronas: 👑 ${coronas}</p>${s.solo && s.pasan.length > 1 ? "<p>Llegaron:</p><div>" + s.pasan.map(chip).join("") + "</div>" : ""}`;
   }
   if (v !== htmlV) $("velo").innerHTML = htmlV = v; $("velo").hidden = !v; $("velo").className = suave ? "suave" : "";
   $("info").hidden = !i; if (i !== htmlI) $("info").innerHTML = htmlI = i;
@@ -448,7 +456,7 @@ async function graficos() {
       const surv = M.nivel?.tipo === "supervivencia";
       let off = !M.nivel ? [0, 5, 14] : surv ? [0, 17, 13] : M.show.fase === "campeon" ? [0, 4, 11] : [0, 8, 12.5];
       let mira = {x: foco.x * (surv ? 1 : .8), y: Math.max(surv ? -16 : -4, foco.y), z: foco.z};
-      if (M.nivel && M.show.fase === "intro" && !surv) { const k = Math.min(1, M.show.t / 4.5), z = M.nivel.meta + (foco.z - M.nivel.meta) * k * k; mira = {x: 0, y: alturaCamino(M.nivel, z), z}; off = [0, 16 - 8 * k, 20 - 7.5 * k]; }
+      if (M.nivel && M.show.fase === "intro" && !surv) { const k = Math.min(1, M.show.t / (INTRO - .7)), z = M.nivel.meta + (foco.z - M.nivel.meta) * k * k; mira = {x: 0, y: alturaCamino(M.nivel, z), z}; off = [0, 16 - 8 * k, 20 - 7.5 * k]; }
       const k = Math.min(1, dt * 5); temblor = Math.max(0, temblor - dt);
       cam.position.x += (mira.x + off[0] - cam.position.x) * k + (Math.random() - .5) * temblor; cam.position.y += (mira.y + off[1] - cam.position.y) * k + (Math.random() - .5) * temblor; cam.position.z += (mira.z + off[2] - cam.position.z) * k;
       cam.lookAt(cam.position.x - off[0], cam.position.y - off[1] + 1, cam.position.z - off[2] - (surv ? 0 : 3));
@@ -464,7 +472,7 @@ if (prueba) {
   const res = [], ok = (n, c) => res.push((c ? "ok " : "FALLA ") + n);
   let campeones = 0; const detalle = [], natural = [0, 0, 0, 0];
   for (let v = 0; v < 6; v++) {
-    const S = crear("aa", () => {}, () => {}); S.jugando = true; S.show.h = "aa"; empezarShow(S);
+    const S = crear("aa", () => {}, () => {}); S.sinPrisa = true; S.jugando = true; S.show.h = "aa"; empezarShow(S);
     const hist = [];
     for (let i = 0; i < 60 * 600 && S.show.fase !== "sala"; i++) {
       const antes = S.show.fase, r = S.show.ronda; paso(S, {x: 0, z: 0}, 1 / 60);
@@ -473,6 +481,13 @@ if (prueba) {
     detalle.push(hist.join(">"));
   }
   ok("shows completos " + campeones + "/6 (" + detalle.join(" ") + ") rondas superadas " + natural.join(","), campeones === 6 && natural[0] >= 4 && natural[1] >= 4 && natural[3] >= 2);
+  const mapas = [0, 1, 2, 3].map(k => { const S = crear("aa", () => {}, () => {}); S.jugando = true; S.show.h = "aa"; S.gente.set("aa", nuevo("aa", "yo", 1, 0)); empezarShow(S, k); let seg = 0; while (S.show.fase !== "campeon" && seg < 200) { paso(S, {x: 0, z: 0}, 1 / 60); seg += 1 / 60; } return S.show.fase === "campeon" && S.show.ronda === k && S.show.campeon ? Math.round(seg) : -1; });
+  ok("cada mapa por separado, segundos " + mapas.join(","), mapas.every(x => x > 0));
+  const Q = crear("aa", () => {}, () => {}); Q.jugando = true; Q.show.h = "aa"; Q.gente.set("aa", nuevo("aa", "yo", 1, 0)); empezarShow(Q);
+  for (let i = 0; i < 60 * 5; i++) paso(Q, {x: 0, z: 0}, 1 / 60);
+  Object.assign(Q.gente.get("aa"), {x: 0, y: .1, z: NIVELES[0].meta - 1});
+  let tarda = 0; while (Q.show.fase === "juego" && tarda < 20) { paso(Q, {x: 0, z: 0}, 1 / 60); tarda += 1 / 60; }
+  ok("al llegar pasa en " + tarda.toFixed(1) + " s", tarda < 2.5 && Q.show.pasan.includes("aa"));
   // dos computadoras unidas solo por mensajes
   const cA = [], cB = [];
   const A = crear("aa", m => cB.push({o: "aa", m}), () => {}), B = crear("bb", m => cA.push({o: "bb", m}), () => {});
@@ -483,6 +498,7 @@ if (prueba) {
   cA.push({o: "bb", m: {t: "empezar"}}); red(); avanza(1); ok("el invitado entra al show", B.show.fase === "intro" && B.gente.size === TOTAL && B.show.vivos.includes("bb"));
   avanza(6); const pb = B.gente.get("bb"); Object.assign(pb, {z: NIVELES[0].meta - 1, y: .1, x: 0}); avanza(.6); ok("su llegada cuenta", A.show.pasan.includes("bb") && B.show.pasan.includes("bb"));
   const clave = B.nivel.cajas.find(c => c.puerta && c.rompe).puerta; romper(B, clave); red(); ok("puerta rota para ambos", A.rotas.has(clave) && JSON.stringify(A.nivel.cajas.map(c => !!c.rompe)) === JSON.stringify(B.nivel.cajas.map(c => !!c.rompe)));
+  A.show.fase = "sala"; A.show.ronda = -1; B.show = {...A.show, h: "aa"}; B.enviar({t: "empezar", nivel: 2}); red(); red(); ok("el invitado elige mapa", A.show.solo && A.show.ronda === 2 && B.show.ronda === 2);
   document.title = "PRUEBA " + res.join(" | ");
 }
 try { vista = await graficos(); }
@@ -491,7 +507,7 @@ if (prueba) {
   entrar(); const q = new URLSearchParams(location.search), ronda = +q.get("ronda") || 0;
   if (!q.has("menu")) {
     empezarShow(M); M.show.ronda = ronda; preparar(M);
-    const hasta = q.has("intro") ? 2 : 6.1 + (+q.get("seg") || 3);
+    const hasta = q.has("intro") ? 2 : INTRO + .1 + (+q.get("seg") || 3);
     for (let i = 0; i < hasta * 30; i++) { paso(M, {x: 0, z: M.show.fase === "juego" && ronda !== 2 ? -1 : 0}, 1 / 30); if (i % 7 === 0 && M.show.fase === "juego" && ronda !== 2) hacer("saltar"); if (i > hasta * 30 - 45) vista?.dibujar(1 / 30); }
   }
   for (let i = 0; i < 30; i++) vista?.dibujar(.05);
