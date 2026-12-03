@@ -81,7 +81,7 @@ function crear(miTk, enviar, avisar) {
 const soyAnfitrion = M => M.show.h === M.miTk;
 const esMio = (M, p) => p.tk === M.miTk || (p.bot && soyAnfitrion(M));
 const enRonda = (M, tk) => M.show.vivos.includes(tk);
-function colocar(M, p, i) { Object.assign(p, {x: -6.6 + (i % 5) * 3.3, y: .05, z: 3 - Math.floor(i / 5) * 2.4, vx: 0, vy: 0, vz: 0, a: Math.PI, ko: 0, lanzo: 0, meta: 0, fuera: 0, ronda: M.show.ronda, punto: 0, lento: 0, ia: {}});
+function colocar(M, p, i) { Object.assign(p, {x: -6.6 + (i % 5) * 3.3, y: .05, z: 3 - Math.floor(i / 5) * 2.4, vx: 0, vy: 0, vz: 0, a: Math.PI, ko: 0, lanzo: 0, enfria: 0, golpeado: 0, meta: 0, fuera: 0, ronda: M.show.ronda, punto: 0, lento: 0, ia: {}});
   if (M.nivel?.tipo === "supervivencia") { const g = i / Math.max(1, M.show.vivos.length) * 6.283; p.x = Math.cos(g) * 6; p.z = Math.sin(g) * 6; p.y = .05; } }
 function preparar(M) {                                          // arma el nivel y ubica los cuerpos propios cuando cambia la ronda
   const s = M.show;
@@ -150,7 +150,7 @@ function aplicar(M, m) {
   if (m.t === "empezar" && soyAnfitrion(M) && M.show.fase === "sala") empezarShow(M, Number.isInteger(m.nivel) ? m.nivel : -1);
 }
 function romper(M, k) { if (M.rotas.has(k)) return; aplicar(M, {t: "romper", k}); M.enviar({t: "romper", k}); }
-function golpear(M, p, vx, vz, vy, ko, txt) { if ((p.golpeado || 0) > M.t) return; p.golpeado = M.t + .8; p.vx = vx; p.vz = vz; p.vy = vy; p.ko = ko; p.suelo = false; M.avisar({t: "pop", txt, x: p.x, y: p.y + 3, z: p.z, s: "coco", p}); }
+function golpear(M, p, vx, vz, vy, ko, txt) { if (p.golpeado > M.t && p.golpeado <= M.t + .81) return; p.golpeado = M.t + .8; p.vx = vx; p.vz = vz; p.vy = vy; p.ko = ko; p.suelo = false; M.avisar({t: "pop", txt, x: p.x, y: p.y + 3, z: p.z, s: "coco", p}); }
 function bot(M, p, dt) {
   const ia = p.ia, n = M.nivel;
   if (ia.torpe === undefined) { ia.torpe = Math.random(); ia.x = (Math.random() - .5) * 9; }
@@ -211,7 +211,7 @@ function mover(M, p, mandos, dt) {
   if (juega) {
     for (const b of n.barras) {
       const ang = t * b.vel, dx = p.x - b.x, dz = p.z - b.z, r = Math.hypot(dx, dz);
-      if (r > .7 && r < b.largo + .3 && p.y < b.y + .35 && p.y > b.y - 1.6) { const da = Math.atan2(dx, dz) - ang, lado = Math.abs(Math.sin(da)) * r; if (lado < .6) { const s = Math.sign(b.vel) * (Math.cos(da) > 0 ? 1 : -1); golpear(M, p, Math.cos(ang) * s * 9, -Math.sin(ang) * s * 9, 7, .7, "¡BARRAZO!"); } }
+      if (r > .6 && r < b.largo + .8 && p.y < b.y + .35 && p.y > b.y - 1.6) { const da = Math.atan2(dx, dz) - ang, antes = da + dt * b.vel, lado = Math.abs(Math.sin(da)) * r, cruzo = Math.sin(da) * Math.sin(antes) < 0 && Math.cos(da) * Math.cos(antes) > 0; if (lado < .75 || cruzo) { const s = Math.sign(b.vel) * (Math.cos(da) > 0 ? 1 : -1); golpear(M, p, Math.cos(ang) * s * 9, -Math.sin(ang) * s * 9, 7, .7, "¡BARRAZO!"); } }
     }
     for (const q of n.pendulos) { const b = penduloEn(q, t); if (Math.hypot(p.x - b.x, p.y + 1 - b.y, p.z - b.z) < b.r + .6) golpear(M, p, Math.sign(Math.cos(t * q.vel + q.fase)) * 13, (p.z > q.z ? 3 : -3), 7, 1, "¡BOLAZO!"); }
     for (const q of n.bolas) { const b = bolaEn(M, q, t); if (Math.hypot(p.x - b.x, p.y + 1 - b.y, p.z - b.z) < b.r + .5) golpear(M, p, (p.x - b.x) * 5, 11, 7, 1, "¡RODADO!"); }
@@ -508,6 +508,13 @@ if (prueba) {
   avanza(6); const pb = B.gente.get("bb"); Object.assign(pb, {z: NIVELES[0].meta - 1, y: .1, x: 0}); avanza(.6); ok("su llegada cuenta", A.show.pasan.includes("bb") && B.show.pasan.includes("bb"));
   const clave = B.nivel.cajas.find(c => c.puerta && c.rompe).puerta; romper(B, clave); red(); ok("puerta rota para ambos", A.rotas.has(clave) && JSON.stringify(A.nivel.cajas.map(c => !!c.rompe)) === JSON.stringify(B.nivel.cajas.map(c => !!c.rompe)));
   A.show.fase = "sala"; A.show.ronda = -1; B.show = {...A.show, h: "aa"}; B.enviar({t: "empezar", nivel: 2}); red(); red(); ok("el invitado elige mapa", A.show.solo && A.show.ronda === 2 && B.show.ronda === 2);
+  const H = crear("aa", () => {}, () => {}); H.jugando = true; H.show.h = "aa"; H.gente.set("aa", nuevo("aa", "yo", 1, 0)); empezarShow(H, 1);
+  for (let i = 0; i < 60 * 5; i++) paso(H, {x: 0, z: 0}, 1 / 60);
+  const yo1 = H.gente.get("aa"), barra = H.nivel.barras[0];
+  const golpes = dt => { let n = 0; for (let k = 0; k < 8; k++) { H.show.t = 1 + k * .7; Object.assign(yo1, {x: barra.x + 5, y: 0, z: barra.z, vx: 0, vy: 0, vz: 0, ko: 0, golpeado: 0, suelo: true}); for (let s = 0; s < 3.4 / barra.vel; s += dt) { paso(H, {x: 0, z: 0}, dt); if (yo1.ko > 0) { n++; break; } } } return n; };
+  const a60 = golpes(1 / 60), a10 = golpes(.1);
+  ok("la barra golpea siempre " + a60 + "/8 y a 10 cuadros " + a10 + "/8", a60 === 8 && a10 === 8);
+  yo1.golpeado = 75; H.show.ronda = 1; H.show.id++; preparar(H); const limpio = !yo1.golpeado; yo1.golpeado = 75; H.t = 2; golpear(H, yo1, 1, 1, 1, .5, "x"); ok("golpea tambien tras cambiar de nivel", limpio && yo1.ko === .5);
   document.title = "PRUEBA " + res.join(" | ");
 }
 try { vista = await graficos(); }
