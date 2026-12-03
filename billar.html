@@ -47,6 +47,12 @@ const $ = id => document.getElementById(id);
 let E = null, enLinea = false, vista = [], anim = null, visto = -1, vista3d = null;
 const traer = m => enLinea ? leer(WA.state.loadVariable(m)) : (locales[m] || vacio());
 const abandonada = e => e.jugadores.length > 0 && Date.now() - (e.t || 0) > ABANDONO;
+const SIN_RESPUESTA = 40000;                             // tras este rato los demas pueden sacar a quien no tira
+const ausente = (e, id, ahora = Date.now()) => { const j = e.jugadores[e.turno]; return !e.fin && j && !j.bot && j.id !== id && ahora - (e.t || 0) > SIN_RESPUESTA ? j : null; };
+function mueveLaPC(e, id, ahora = Date.now()) {          // la mueve quien este sentado: el primero enseguida, los demas si aquel no responde
+  const humanos = e.jugadores.filter(j => !j.bot), i = humanos.findIndex(j => j.id === id);
+  return !e.fin && !!e.jugadores[e.turno]?.bot && i >= 0 && ahora - (e.t || 0) > i * 6000;
+}
 function guardarEn(m, e) { e.t = Date.now(); locales[m] = e; if (enLinea) WA.state.saveVariable(m, JSON.stringify(e)).catch(console.error); }
 function identificar() { if (WA.player.playerId !== undefined) yo.id = "j" + WA.player.playerId; yo.nombre = WA.player.name || "Jugador"; enLinea = true; }
 
@@ -194,8 +200,9 @@ function apuntarSolo() {                                 // al empezar el turno 
   for (const q of vista) if (q.n && !q.fuera) { const d = Math.hypot(q.x - w.x, q.y - w.y); if (!mejor || d < mejor.d) mejor = {d, a: Math.atan2(q.y - w.y, q.x - w.x)}; }
   if (mejor) mira.a = mejor.a;
 }
+let animDesde = 0;
 function lanzarAnim(t) {
-  anim = mover(t.antes); const w = anim[0];
+  animDesde = Date.now(); anim = mover(t.antes); const w = anim[0];
   golpeando = {t: 0, tiro: t, x: w.x, y: w.y};           // primero se ve el taco pegando y luego ruedan las bolas
 }
 function actualizar() {
@@ -222,6 +229,10 @@ function panel() {
   $("info").textContent = (E.mensaje ? E.mensaje + ". " : "") + (!E.jugadores.length ? "La mesa está libre" : E.fin || anim ? "" : mio ? "¡Tu turno!" : "Turno de " + E.jugadores[E.turno].nombre);
   if (sentado() < 0 && mesa === casa && E.jugadores.length < 4 && !E.jugadores.some(j => j.bot)) boton(E.jugadores.length ? "Unirme a la partida" : "Sentarme", () => { const n = JSON.parse(JSON.stringify(E)); n.jugadores.push({...yo}); guardar(n); });
   if (sentado() === 0 && E.jugadores.length === 1) boton("Jugar contra la PC", () => { const n = vacio(); n.jugadores = [{...yo}, {id: "pc", nombre: "PC", bot: true}]; n.num = E.num + 2; guardar(n); });
+  const mio2 = E.jugadores.find(j => j.id !== yo.id && !j.bot && j.nombre === yo.nombre);
+  if (sentado() < 0 && mio2 && enLinea) boton("Volver a mi puesto", () => { const n = JSON.parse(JSON.stringify(E)); n.jugadores.find(j => j.id === mio2.id).id = yo.id; guardar(n); }, $("acciones"), "si");
+  const lento = sentado() >= 0 && !anim && ausente(E, yo.id);
+  if (lento) boton("Sacar a " + lento.nombre + " (no responde)", () => guardar(salir(JSON.parse(JSON.stringify(E)), lento.id)), $("acciones"), "si");
   if (sentado() >= 0) {
     boton(E.fin ? "Nueva partida" : "Reiniciar mesa", () => { const n = vacio(); n.num = E.num + 2; n.jugadores = E.jugadores; guardar(n); });
     boton("Levantarme", () => guardar(salir(JSON.parse(JSON.stringify(E)), yo.id)));
@@ -267,7 +278,7 @@ $("centro").onclick = () => { mira.sx = mira.sy = 0; pintarBola(); };
 $("elev").oninput = () => { mira.el = +$("elev").value; $("grados").textContent = mira.el + "°"; };
 const lienzo = $("c");
 lienzo.oncontextmenu = ev => ev.preventDefault();
-lienzo.onpointerdown = ev => { despertar(); arrastre = {x: ev.clientX, y: ev.clientY, lado: camara === "seguir" ? -1 : 1, orbita: ev.button === 2 || camara === "libre" || !miTurno()};   // en "seguir" el arrastre horizontal va al reves lienzo.setPointerCapture(ev.pointerId); if (!arrastre.orbita && !["taco", "jugador", "seguir"].includes(camara)) apuntarA(ev); };
+lienzo.onpointerdown = ev => { despertar(); arrastre = {x: ev.clientX, y: ev.clientY, lado: camara === "seguir" ? -1 : 1, orbita: ev.button === 2 || camara === "libre" || !miTurno()}; lienzo.setPointerCapture(ev.pointerId); if (!arrastre.orbita && !["taco", "jugador", "seguir"].includes(camara)) apuntarA(ev); };
 lienzo.onpointermove = ev => {
   if (!arrastre) return;
   const dx = ev.clientX - arrastre.x, dy = ev.clientY - arrastre.y; arrastre.x = ev.clientX; arrastre.y = ev.clientY;
@@ -442,19 +453,21 @@ function avanzar(dt) {
     if (!vivo) { anim = null; golpeando = null; vista = mover(E.bolas); panel(); }
   }
 }
+function terminarAnim() { anim = null; golpeando = null; vista = mover(E.bolas); panel(); }
+setInterval(() => { if (anim && Date.now() - animDesde > (document.hidden ? 1500 : 12000)) terminarAnim(); }, 1000);   // ventana oculta o equipo muy lento
 function ciclo(ahora) {
-  const dt = Math.min(.05, (ahora - antes) / 1000); antes = ahora;
+  const dt = Math.min(.1, (ahora - antes) / 1000); antes = ahora;
+  requestAnimationFrame(ciclo);                          // se pide antes: un error en un cuadro no detiene el juego
   if (E) { avanzar(dt); vista3d?.dibujar(dt); }
-  requestAnimationFrame(ciclo);
 }
 setInterval(() => {
   if (!E || anim) return;
   const e = mesa === casa ? E : traer(casa);
-  if (e.fin || !e.jugadores[e.turno]?.bot || e.jugadores.find(j => !j.bot)?.id !== yo.id) return;
+  if (!mueveLaPC(e, yo.id)) return;
   const n = resolver(e, pensar(e));
   if (mesa === casa) guardar(n); else guardarEn(casa, n);
 }, 1800);
-setInterval(() => { if (E && !anim && abandonada(E)) panel(); }, 15000);
+setInterval(() => { if (E && !anim && !cargando && (abandonada(E) || ausente(E, yo.id))) panel(); }, 5000);
 function sinConexion() { if (E) return; iniciar(vacio()); $("info").textContent = "Sin conexión con WorkAdventure: puedes jugar solo o contra la PC"; }
 
 if (prueba) {
@@ -468,14 +481,17 @@ if (prueba) {
   ok("efecto lateral en banda izq " + Math.round(izq) + " sin " + Math.round(nada) + " der " + Math.round(der), der > nada + 10 && izq < nada - 10);
   const recto = tiro({a: 0, f: 6, sx: 1, el: 0}, false), masse = tiro({a: 0, f: 6, sx: 1, el: 50}, false);
   ok("curva con taco elevado " + Math.round(masse.maxY - recto.maxY), masse.maxY - recto.maxY > 15);
-  let fin = 0, mal = 0, largo = 0;
-  for (let p = 0; p < 10; p++) {
+  let fin = 0, mal = 0, sinTurno = 0, detalle = "";
+  for (let p = 0; p < 60; p++) {
     let e = vacio(); e.jugadores = ["A", "B", "C", "D"].slice(0, 2 + p % 3).map(n => ({id: n, nombre: n}));
     const turnos = new Set();
-    for (let t = 0; t < 500 && !e.fin; t++) { turnos.add(e.turno); const k = pensar(e); if (p === 0) { k.sx = Math.random() * 2 - 1; k.sy = Math.random() * 2 - 1; k.el = Math.random() * 50; } e = resolver(e, k); if (e.bolas.some(q => !q.fuera && !(q.x >= 0 && q.x <= W && q.y >= 0 && q.y <= H))) mal++; }
-    if (e.fin) fin++; if (turnos.size !== e.jugadores.length) mal++;
+    for (let t = 0; t < 500 && !e.fin; t++) { turnos.add(e.turno); const k = pensar(e); if (p === 0) { k.sx = Math.random() * 2 - 1; k.sy = Math.random() * 2 - 1; k.el = Math.random() * 50; } e = resolver(e, k); const x = e.bolas.find(q => !q.fuera && !(q.x >= 0 && q.x <= W && q.y >= 0 && q.y <= H)); if (x) { mal++; detalle = JSON.stringify([x, k]); } }
+    if (e.fin) fin++; if (turnos.size !== e.jugadores.length && e.num > 30) sinTurno++;   // una partida muy corta puede acabar antes de que jueguen todos
   }
-  ok("partidas terminadas " + fin + "/10 errores " + mal, fin >= 8 && !mal);
+  ok("partidas terminadas " + fin + "/60 bolas fuera " + mal + " sin turno " + sinTurno + " " + detalle, fin >= 48 && !mal && !sinTurno);
+  const m = vacio(); m.jugadores = [{id: "A", nombre: "A"}, {id: "pc", nombre: "PC", bot: true}, {id: "B", nombre: "B"}]; m.t = 1000; m.turno = 1;
+  ok("la PC no se congela si falta el primero", mueveLaPC(m, "A", 1100) && !mueveLaPC(m, "B", 3000) && mueveLaPC(m, "B", 8000));
+  m.turno = 0; ok("se puede sacar a quien no responde", !ausente(m, "B", 20000) && ausente(m, "B", 60000)?.id === "A" && !ausente(m, "A", 60000) && salir(m, "A").jugadores.length === 2);
   document.title = "PRUEBA " + res.join(" | ");
 }
 try { vista3d = await crear3d(); }
