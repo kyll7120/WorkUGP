@@ -95,5 +95,6 @@ WA.onInit().then(() => {
 WA.onInit().then(() => {
     WA.ui.actionBar.addButton({ id: "impostor-3d", label: "Impostor 3D", callback: () => WA.nav.openCoWebSite(new URL("impostor3d.html", WA.room.mapURL).href, true) });
     WA.ui.actionBar.addButton({ id: "peleles", label: "Peleles", callback: () => WA.nav.openCoWebSite(new URL("peleles.html", WA.room.mapURL).href, true) });
+    WA.ui.actionBar.addButton({ id: "royale", label: "UGP Royale", callback: () => WA.nav.openCoWebSite(new URL("royale.html", WA.room.mapURL).href, true) });
     WA.ui.actionBar.addButton({ id: "eliminatoria", label: "Eliminatoria", callback: () => WA.nav.openCoWebSite(new URL("eliminatoria.html", WA.room.mapURL).href, true) });
 }).catch((e) => console.error(e));
