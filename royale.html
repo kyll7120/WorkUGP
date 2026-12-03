@@ -1550,6 +1550,7 @@ function teclaTac(k, e) {
 // ---------------------------------------------------------------- bucle
 let antes = performance.now(), envio = 0, envioP = 0;
 function ciclo(ahora) {
+  requestAnimationFrame(ciclo);
   const dt = Math.min(.05, (ahora - antes) / 1000); antes = ahora;
   const p = yoDe(J);
   if (p) { p.yaw += ((teclas.arrowleft ? 1 : 0) - (teclas.arrowright ? 1 : 0)) * 2.4 * dt; p.pitch = Math.max(-1.35, Math.min(1.3, p.pitch + ((teclas.arrowup ? 1 : 0) - (teclas.arrowdown ? 1 : 0)) * 1.5 * dt)); }
@@ -1561,7 +1562,6 @@ function ciclo(ahora) {
     if (J.unido && ahora - envio > 100) { envio = ahora; const m = {j: estado(yoDe(J))}; if (soyAdmin(J) && ahora - envioP > 260) { envioP = ahora; m.s = resumen(J.partida); } emitir(m); } }
   marcaT -= dt; danoT = Math.max(0, danoT - dt); $("marca").style.opacity = marcaT > 0 ? 1 : 0; $("dano").style.opacity = danoT;
   pantallas(); vista?.dibujar(dt);
-  requestAnimationFrame(ciclo);
 }
 
 // ================================================================ GRAFICOS
@@ -1674,7 +1674,7 @@ async function graficos() {
     reiniciar() { W = null; for (const o of gente.values()) escena.remove(o.g); gente.clear(); },
     retroceso() { culatazo = 1; },
     distancia() { cam.getWorldDirection(dirCam); const o = [cam.position.x, cam.position.y, cam.position.z], d = [dirCam.x, dirCam.y, dirCam.z], m = rayoMundo(J.W, o, d, 500), g = rayoGente(J, o, d, m.dist); return g.quien ? g.dist : m.dist; },
-    apunte() { cam.getWorldDirection(dirCam); const p = yoDe(J), adel = Math.max(0, (p.x - cam.position.x) * dirCam.x + (p.y + 1.4 - cam.position.y) * dirCam.y + (p.z - cam.position.z) * dirCam.z); return {o: [cam.position.x + dirCam.x * adel, cam.position.y + dirCam.y * adel, cam.position.z + dirCam.z * adel], d: [dirCam.x, dirCam.y, dirCam.z]}; },
+    apunte() { const p = yoDe(J); if (!p) return null; cam.getWorldDirection(dirCam); const adel = Math.max(0, (p.x - cam.position.x) * dirCam.x + (p.y + 1.4 - cam.position.y) * dirCam.y + (p.z - cam.position.z) * dirCam.z); return {o: [cam.position.x + dirCam.x * adel, cam.position.y + dirCam.y * adel, cam.position.z + dirCam.z * adel], d: [dirCam.x, dirCam.y, dirCam.z]}; },
     dibujar(dt) {
       reloj += dt;
       if (calidad !== graficosAltos) ajustarCalidad(graficosAltos);
