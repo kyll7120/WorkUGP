@@ -107,8 +107,18 @@ export function crearArte(T, r, escena) {
       bloque(grupo, "asfalto", x0, 0, z0, x1, .045, z1, 0xd8dce2);
       for (const [p0, q0, p1, q1] of [[x0 + .4, z0 + .4, x1 - .4, z0 + .75], [x0 + .4, z1 - .75, x1 - .4, z1 - .4], [x0 + .4, z0 + .75, x0 + .75, z1 - .75], [x1 - .75, z0 + .75, x1 - .4, z1 - .75]]) bloque(grupo, "estuco", p0, .045, q0, p1, .055, q1, a.t === "avion" ? 0xf2f2f2 : 0xf4d24a);
       if (a.t === "avion") { for (let x = x0 + 12; x < x1 - 10; x += 9) bloque(grupo, "estuco", x, .045, a.z - .18, x + 4.5, .057, a.z + .18, 0xf4f4f4); for (let z = z0 + 2; z < z1 - 2; z += 2.4) for (const x of [x0 + 2.5, x1 - 7.5]) bloque(grupo, "estuco", x, .045, z, x + 5, .057, z + 1.1, 0xf4f4f4); }
+      else if (a.t === "base") { for (const dx of [-7, 7]) for (const dz of [-8, 9]) bloque(grupo, "estuco", a.x + dx - 5, .045, a.z + dz - 3.2, a.x + dx + 5, .056, a.z + dz - 3, 0xf4d24a); }
       else { for (const dx of [-6, 6]) { const cx = a.x + dx, cz = a.z + (dx < 0 ? -4 : 6) * (a.t === "helicoptero" ? 1 : -1); const aro = new T.RingGeometry(3.6, 4.2, 36).toNonIndexed(); aro.rotateX(-Math.PI / 2); aro.translate(cx, .062, cz); (grupo.estuco ||= []); pieza(grupo.estuco, aro, 0xf4d24a); aro.dispose(); for (const [u, v2, w2, h2] of [[-1.5, -2, .6, 4], [.9, -2, .6, 4], [-.9, -.3, 1.8, .6]]) bloque(grupo, "estuco", cx + u, .045, cz + v2, cx + u + w2, .064, cz + v2 + h2, 0xffffff); } }
       for (let x = x0; x <= x1; x += a.t === "avion" ? 12 : 7.5) for (const z of [z0 - .5, z1 + .5]) bloque(grupo, "estuco", x - .12, 0, z - .12, x + .12, .45, z + .12, 0xffa020);
+    }
+    if (W.escuela) {                                               // patio, cancha y bandera del centro escolar
+      const e = W.escuela;
+      bloque(grupo, "asfalto", e.x - e.w / 2 + .4, 0, e.z - e.d / 2 + .4, e.x + e.w / 2 - .4, .034, e.z + e.d / 2 - .4, 0xe8e0d0);
+      const cx = e.x + 3, z0 = e.z - 12, z1 = e.z + 3.4;
+      bloque(grupo, "estuco", cx - 6, .035, z0 - .6, cx + 6, .046, z1 + .6, 0x3a78a8);
+      for (const [a, b, c, d] of [[-6, z0 - .6, -5.82, z1 + .6], [5.82, z0 - .6, 6, z1 + .6], [-6, z0 - .6, 6, z0 - .42], [-6, z1 + .42, 6, z1 + .6], [-6, (z0 + z1) / 2 - .09, 6, (z0 + z1) / 2 + .09]]) bloque(grupo, "estuco", cx + a, .046, b, cx + c, .056, d, 0xffffff);
+      for (const zz of [z0 + .45, z1 - .45]) { const aro = new T.TorusGeometry(.42, .05, 8, 22).toNonIndexed(); aro.rotateX(Math.PI / 2); aro.translate(e.x + 2.95, 3.05, zz); (grupo.estuco ||= []); pieza(grupo.estuco, aro, 0xe8601c); aro.dispose(); }
+      for (const [y, color] of [[7.35, 0x1f58c0], [6.8, 0xf6f6f6], [6.25, 0x1f58c0]]) bloque(grupo, "estuco", e.x - 4.8, y, e.z - 1.83, e.x - 2.2, y + .55, e.z - 1.77, color);
     }
     if (!W.arena) for (const [x, z, w, d] of [[0, 0, 5, 330], [0, 0, 330, 5], [0, -64, 150, 4], [0, 70, 150, 4]]) {   // calles por tramos
       const largoX = w > d, n = Math.ceil((largoX ? w : d) / 2);
@@ -205,7 +215,62 @@ export function crearArte(T, r, escena) {
     malla(fundir(l), hojas, g); return g;
   }
 
+  function militar(tipo, color) {                                 // caza, carro blindado y tanque
+    const g = new T.Group(), carroceria = new T.Group(); g.add(carroceria);
+    const l = [], det = [], cr = [], negro = 0x16181d, oscuro = 0x30343a;
+    const caja = (lista, w, h, d, col, pos, rot) => pieza(lista, redondo(w, h, d), col, pos, rot);
+    const armar = (grupo) => { for (const [lista, m] of [[l, pintura], [det, liso], [cr, cromo]]) { if (lista.length) malla(fundir(lista), m, grupo); lista.length = 0; } };
+    const fuego = new T.Group(), llama = (x, y, z, r, largo, col) => { const f = new T.Mesh(new T.ConeGeometry(r, largo, 12), new T.MeshBasicMaterial({color: col, transparent: true, opacity: .85, depthWrite: false})); f.rotation.x = -Math.PI / 2; f.position.set(x, y, z - largo / 2); fuego.add(f); }; fuego.visible = false;
+    const ruedas = [];
+    if (tipo === "caza") {
+      const ala = (pts, y, grueso, col, lista = l) => { const f = new T.Shape(); f.moveTo(pts[0][0], -pts[0][1]); for (const q of pts.slice(1)) f.lineTo(q[0], -q[1]); f.closePath(); const geo = new T.ExtrudeGeometry(f, {depth: grueso, bevelThickness: .03, bevelSize: .03, bevelSegments: 2}); geo.rotateX(-Math.PI / 2); pieza(lista, geo, col, [0, y, 0]); geo.dispose(); };
+      pieza(l, torno([[.001, -3.4], [.34, -3.3], [.55, -2.2], [.62, -.2], [.55, 1.3], [.4, 2.5], [.22, 3.6], [.001, 4.5]]), color, [0, .92, 0], [Math.PI / 2, 0, 0], [1.15, 1, .8]);
+      pieza(det, new T.ConeGeometry(.16, .8, 16), oscuro, [0, .92, 4.55], [Math.PI / 2, 0, 0]);
+      for (const s of [1, -1]) { ala([[.45 * s, 1.5], [3.9 * s, -1.5], [3.9 * s, -2.1], [.5 * s, -2.2]], .82, .09, color); ala([[.5 * s, -2.4], [2 * s, -3.45], [2 * s, -3.85], [.45 * s, -3.4]], .86, .07, color);
+        pieza(l, redondo(.09, 1.35, .95), color, [.62 * s, 1.75, -2.85], [-.55, 0, -.24 * s]); pieza(det, redondo(.1, .28, .55), 0xd8261f, [.75 * s, 2.26, -3.18], [-.55, 0, -.24 * s]);
+        caja(l, .42, .55, 2.5, color, [.62 * s, .82, -.35]); caja(det, .34, .42, .12, negro, [.62 * s, .82, .92]);
+        pieza(det, capsula(.09, 1.25), 0xe8e8ea, [2.5 * s, .6, -1.2], [Math.PI / 2, 0, 0]); pieza(det, new T.ConeGeometry(.09, .3, 10), 0xd8261f, [2.5 * s, .6, -.35], [Math.PI / 2, 0, 0]);
+        pieza(det, capsula(.09, 1.25), 0xe8e8ea, [3.93 * s, .86, -1.8], [Math.PI / 2, 0, 0]);
+        pieza(cr, tubo(.3, .36, .55, 18), 0x6a707a, [.31 * s, .9, -3.55], [Math.PI / 2, 0, 0]); pieza(det, tubo(.23, .23, .1, 16), 0x201008, [.31 * s, .9, -3.82], [Math.PI / 2, 0, 0]);
+        llama(.31 * s, .9, -3.85, .24, 2.2, 0xff8a28); llama(.31 * s, .9, -3.85, .13, 1.5, 0x9fe0ff);
+        pieza(cr, tubo(.05, .05, .6, 8), 0x9aa2ac, [.7 * s, .42, -1.1]); pieza(det, new T.TorusGeometry(.15, .08, 8, 16), negro, [.7 * s, .22, -1.1], [0, Math.PI / 2, 0]); }
+      pieza(det, bola(.42, 22, 14), 0x2a5a86, [0, 1.32, 1.45], [0, 0, 0], [.85, .72, 2.2]);
+      pieza(cr, tubo(.045, .045, .7, 8), 0x9aa2ac, [0, .38, 2.3]); pieza(det, new T.TorusGeometry(.12, .07, 8, 16), negro, [0, .19, 2.3], [0, Math.PI / 2, 0]);
+      armar(carroceria); carroceria.add(fuego); return {g, carroceria, ruedas, fuego, helices: []};
+    }
+    const rueda = (x, y, z, radio, ancho) => { const eje = new T.Group(); eje.position.set(x, y, z); g.add(eje); const giro = new T.Group(); eje.add(giro); const q = [], aro = []; pieza(q, tubo(radio, radio, ancho, 18), negro, [0, 0, 0], [0, 0, Math.PI / 2]); pieza(aro, tubo(radio * .55, radio * .55, ancho + .05, 14), color, [0, 0, 0], [0, 0, Math.PI / 2]); for (let i = 0; i < 4; i++) pieza(aro, redondo(ancho + .08, .09, radio * 1.1), oscuro, [0, 0, 0], [i * Math.PI / 4, 0, 0]); malla(fundir(q), liso, giro); malla(fundir(aro), pintura, giro); ruedas.push(giro); };
+    const torreta = new T.Group(), canon = new T.Group(); let metra = null;
+    const metralleta = (y) => { const m = new T.Group(); m.position.set(0, y, 0); const q = []; pieza(q, tubo(.09, .12, .35, 10), oscuro, [0, .12, 0]); pieza(q, redondo(.24, .22, .6), negro, [0, .36, .05]); pieza(q, tubo(.045, .045, 1.2, 10), negro, [0, .38, .85], [Math.PI / 2, 0, 0]); pieza(q, redondo(.18, .22, .26), 0x6a6030, [.22, .32, 0]); pieza(q, redondo(.8, .5, .07), color, [0, .42, .28]); malla(fundir(q), liso, m); return m; };
+    if (tipo === "blindado") {
+      caja(l, 2.05, .75, 4.1, color, [0, .95, 0]); caja(l, 1.9, .72, 2.5, color, [0, 1.62, -.65]); caja(l, 1.9, .12, .95, color, [0, 1.5, .85], [.62, 0, 0]);
+      caja(l, 1.95, .4, .55, color, [0, .85, 2.12], [-.5, 0, 0]);
+      caja(det, 1.5, .26, .06, 0x1c3a55, [0, 1.62, .9], [-.9, 0, 0]); for (const x of [-.96, .96]) for (const z of [-.05, -1.05]) caja(det, .05, .26, .62, 0x1c3a55, [x, 1.74, z]);
+      for (const x of [-1.08, 1.08]) { caja(det, .16, .14, 3.9, oscuro, [x, .62, 0]); for (const z of [1.35, -.1, -1.45]) pieza(l, new T.TorusGeometry(.56, .1, 8, 18, Math.PI), color, [x, .56, z], [0, Math.PI / 2, 0], [1, 1, 1.8]); }
+      for (const x of [-.68, .68]) { pieza(det, bola(.13), 0xfff3c4, [x, 1.05, 2.12], [0, 0, 0], [1.2, .8, .5]); caja(det, .3, .14, .08, 0xe0302a, [x, 1.15, -2.07]); }
+      caja(det, 2.1, .2, .2, negro, [0, .6, 2.28]); caja(det, .7, .6, .14, oscuro, [0, 1.15, -2.12]); pieza(cr, tubo(.02, .02, 1.5, 6), 0x20242a, [.75, 2.7, -1.75]);
+      armar(carroceria);
+      torreta.position.set(0, 2, -.55); carroceria.add(torreta); const q = []; pieza(q, tubo(.62, .74, .34, 18), color, [0, .15, 0]); pieza(q, new T.TorusGeometry(.62, .05, 8, 24), oscuro, [0, .32, 0], [Math.PI / 2, 0, 0]); malla(fundir(q), pintura, torreta);
+      canon.position.set(0, .3, 0); torreta.add(canon); canon.add(metralleta(0));
+      for (const x of [1.1, -1.1]) for (const z of [1.35, -.1, -1.45]) rueda(x, .48, z, .48, .36);
+    } else {
+      caja(l, 2.1, .62, 4.5, color, [0, .92, 0]); caja(l, 2.1, .16, 1.15, color, [0, 1.02, 2.35], [.55, 0, 0]); caja(l, 2.1, .3, .7, color, [0, .78, -2.4], [.35, 0, 0]);
+      for (const x of [-1.32, 1.32]) { caja(det, .66, .3, 4.7, negro, [x, .16, 0]); caja(det, .66, .18, 4.3, negro, [x, .98, 0]); for (const z of [2.32, -2.32]) pieza(det, tubo(.46, .46, .66, 16), negro, [x, .55, z], [0, 0, Math.PI / 2]);
+        for (let z = -2.4; z <= 2.4; z += .3) { caja(det, .72, .06, .1, 0x2a2d33, [x, 0.02, z]); caja(det, .72, .05, .1, 0x2a2d33, [x, 1.08, z * .92]); }
+        caja(l, .74, .13, 4.9, color, [x, 1.18, 0]); caja(l, .1, .38, 3.9, color, [x * 1.28, .96, -.1]); }
+      for (let x = -.7; x <= .7; x += .35) caja(det, .2, .05, .8, oscuro, [x, 1.25, -1.75]); caja(det, .55, .5, 1.4, 0x6a5a34, [1.32, 1.46, -1.5]);
+      for (const x of [-.75, .75]) pieza(det, bola(.12), 0xfff3c4, [x, 1.18, 2.52], [0, 0, 0], [1.2, .8, .6]);
+      armar(carroceria);
+      torreta.position.set(0, 1.25, -.25); carroceria.add(torreta); const q = [];
+      pieza(q, tubo(.88, 1.12, .68, 8), color, [0, .36, -.05], [0, Math.PI / 8, 0], [1, 1, 1.18]); pieza(q, redondo(1.45, .5, .8), color, [0, .36, -1.1]); pieza(q, tubo(.34, .38, .16, 14), color, [-.4, .77, -.35]); pieza(q, redondo(.3, .2, .24), oscuro, [.45, .78, .35]);
+      malla(fundir(q), pintura, torreta);
+      canon.position.set(0, .45, .75); torreta.add(canon); const c = []; pieza(c, redondo(.75, .45, .45), color, [0, 0, .15]); pieza(c, tubo(.13, .15, 3.3, 14), color, [0, 0, 1.95], [Math.PI / 2, 0, 0]); pieza(c, tubo(.19, .19, .5, 14), color, [0, 0, 2.2], [Math.PI / 2, 0, 0]); pieza(c, tubo(.2, .2, .34, 14), oscuro, [0, 0, 3.7], [Math.PI / 2, 0, 0]); malla(fundir(c), pintura, canon);
+      metra = metralleta(.82); metra.position.set(-.4, .82, -.35); torreta.add(metra);
+    }
+    carroceria.add(fuego); return {g, carroceria, ruedas: tipo === "blindado" ? [ruedas[0], ruedas[3], ruedas[1], ruedas[4], ruedas[2], ruedas[5]] : ruedas, fuego, torreta, canon, metra};
+  }
+
   function vehiculo(tipo, color) {
+    if (tipo === "caza" || tipo === "blindado" || tipo === "tanque") return militar(tipo, color);
     if (tipo === "helicoptero" || tipo === "avion") return aeronave(tipo, color);
     if (tipo === "volador") return volador(color);
     const clave = tipo + color;
