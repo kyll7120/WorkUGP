@@ -76,6 +76,7 @@ export function crearArte(T, r, escena) {
     (grupo[tipo] ||= []); pieza(grupo[tipo], g, color); g.dispose();
   }
   const LADRILLO = [0xc9634a, 0xe0a070, 0xd98a66], TABLAS = [0xd9a8c0, 0xb9c98f, 0x8a6a48, 0x6b4a30, 0x7d5a3c], PIEDRA = [0xd8d2c2, 0xcfc8b6, 0xe8e4d8];
+  let altura = () => 0;
   function construcciones(W, padre) {
     const grupo = {};
     for (const c of W.cajas) if (!c.oculta && !c.obra) {
@@ -120,10 +121,11 @@ export function crearArte(T, r, escena) {
       for (const zz of [z0 + .45, z1 - .45]) { const aro = new T.TorusGeometry(.42, .05, 8, 22).toNonIndexed(); aro.rotateX(Math.PI / 2); aro.translate(e.x + 2.95, 3.05, zz); (grupo.estuco ||= []); pieza(grupo.estuco, aro, 0xe8601c); aro.dispose(); }
       for (const [y, color] of [[7.35, 0x1f58c0], [6.8, 0xf6f6f6], [6.25, 0x1f58c0]]) bloque(grupo, "estuco", e.x - 4.8, y, e.z - 1.83, e.x - 2.2, y + .55, e.z - 1.77, color);
     }
-    if (!W.arena) for (const [x, z, w, d] of [[0, 0, 5, 330], [0, 0, 330, 5], [0, -64, 150, 4], [0, 70, 150, 4]]) {   // calles por tramos
+    if (!W.arena) for (const [x, z, w, d] of [[0, 0, 5, 630], [0, 0, 630, 5], [0, -64, 150, 4], [0, 70, 150, 4], [232, -35, 4, 70]]) {   // calles por tramos
       const largoX = w > d, n = Math.ceil((largoX ? w : d) / 2);
       for (let i = 0; i < n; i++) { const u = -(largoX ? w : d) / 2 + i * 2 + 1, cx = largoX ? x + u : x, cz = largoX ? z : z + u, a = largoX ? 1 : w / 2, b = largoX ? d / 2 : 1;
         if (W.casas.some(c => cx + a > c.x0 && cx - a < c.x1 && cz + b > c.z0 && cz - b < c.z1) || (W.aeropuertos || []).some(q => Math.abs(cx - q.x) < q.w / 2 + a && Math.abs(cz - q.z) < q.d / 2 + b)) continue;
+        if (altura(cx, cz) > .05 || altura(cx + a, cz + b) > .05 || altura(cx - a, cz - b) > .05) continue;
         const alto = largoX ? .022 : .03;
         bloque(grupo, "asfalto", cx - a, 0, cz - b, cx + a, alto, cz + b, 0xffffff);
         if (i % 2 === 0) bloque(grupo, "estuco", cx - (largoX ? .6 : .08), alto, cz - (largoX ? .08 : .6), cx + (largoX ? .6 : .08), alto + .006, cz + (largoX ? .08 : .6), 0xf4d24a); }
@@ -281,9 +283,9 @@ export function crearArte(T, r, escena) {
     for (const s of [-1, 1]) { g.fillStyle = "#fff"; g.beginPath(); g.ellipse(x + s * r * .27, y - r * .05, r * .22, r * .28, 0, 0, 7); g.fill(); g.fillStyle = "#17102c"; g.beginPath(); g.arc(x + s * r * .27, y + r * .01, r * .11, 0, 7); g.fill(); }
     g.strokeStyle = "#3a2a78"; g.lineWidth = r * .07; g.beginPath(); g.arc(x, y + r * .24, r * .2, .25, 2.9); g.stroke();
   };
-  function motorista() {                                          // NPC en moto deportiva morada
-    const g = new T.Group(), cuerpo = new T.Group(); g.add(cuerpo);
-    const morado = 0x5a14b8, claro = 0x7a2ae0, negro = 0x121216, gris = 0x2c2e35, piel = 0xc8906c, pelo = 0x14100e, camisa = 0x18181c, pantalon = 0x101014;
+  function motorista(tinte = null) {                              // moto deportiva; sin tinte es la morada del NPC con su piloto
+    const persona = tinte === null, g = new T.Group(), cuerpo = new T.Group(); g.add(cuerpo);
+    const morado = persona ? 0x5a14b8 : tinte, claro = persona ? 0x7a2ae0 : new T.Color(tinte).offsetHSL(0, 0, .1).getHex(), negro = 0x121216, gris = 0x2c2e35, piel = 0xc8906c, pelo = 0x14100e, camisa = 0x18181c, pantalon = 0x101014;
     const l = [], det = [], cr = [], ropa = [];
     const perfil = (lista, pts, ancho, bisel, col, x = 0) => { const f = new T.Shape(); f.moveTo(...pts[0]); for (const q of pts.slice(1)) f.quadraticCurveTo(q[0], q[1], q[2] ?? q[0], q[3] ?? q[1]); f.closePath(); const geo = new T.ExtrudeGeometry(f, {depth: ancho, bevelThickness: bisel, bevelSize: bisel, bevelSegments: 3, curveSegments: 12}); geo.translate(0, 0, -ancho / 2); geo.rotateY(-Math.PI / 2); pieza(lista, geo, col, [x, 0, 0]); geo.dispose(); };
     const barra = (lista, a, b, rad, col, rad2 = rad) => { const d = V(...b).sub(V(...a)), e = new T.Euler().setFromQuaternion(new T.Quaternion().setFromUnitVectors(V(0, 1, 0), d.clone().normalize())), m = V(...a).add(V(...b)).multiplyScalar(.5); pieza(lista, tubo(rad2, rad, d.length(), 12), col, [m.x, m.y, m.z], [e.x, e.y, e.z]); pieza(lista, bola(rad, 12, 10), col, a); pieza(lista, bola(rad2, 12, 10), col, b); };
@@ -324,8 +326,9 @@ export function crearArte(T, r, escena) {
     pieza(ropa, new T.TorusGeometry(.029, .0055, 6, 16, Math.PI * .72), 0x9a4a46, [0, 1.65, .108], [0, 0, Math.PI * 1.14]);
     const brazoDe = (lista, s) => { barra(lista, [s * .21, 1.42, -.08], [s * .31, 1.22, .1], .066, camisa, .052); barra(lista, [s * .31, 1.22, .1], [s * .315, 1.14, .24], .052, camisa, .043); barra(lista, [s * .315, 1.14, .24], [s * .325, 1.075, .39], .037, piel, .029); pieza(lista, bola(.045, 12, 10), piel, [s * .33, 1.072, .42], [0, 0, 0], [1, .8, 1.15]); };
     brazoDe(ropa, -1);
-    for (const [lista, m] of [[l, pintura], [det, liso], [cr, cromo], [ropa, liso]]) malla(fundir(lista), m, cuerpo);
-    const brazo = new T.Group(); { const q = []; brazoDe(q, 1); malla(fundir(q), liso, brazo); } cuerpo.add(brazo);
+    if (!persona) ropa.length = 0;
+    for (const [lista, m] of [[l, pintura], [det, liso], [cr, cromo], [ropa, liso]]) if (lista.length) malla(fundir(lista), m, cuerpo);
+    const brazo = new T.Group(); if (persona) { const q = []; brazoDe(q, 1); malla(fundir(q), liso, brazo); } cuerpo.add(brazo);
     const saludo = new T.Group(); saludo.position.set(.21, 1.42, -.08); { const q = []; barra(q, [0, 0, 0], [.2, .02, .03], .066, camisa, .052); barra(q, [.2, .02, .03], [.3, .22, .06], .05, camisa, .038); barra(q, [.3, .22, .06], [.32, .3, .07], .03, piel, .027); pieza(q, bola(.05, 12, 10), piel, [.325, .35, .075], [0, 0, 0], [1, 1.15, .6]); malla(fundir(q), liso, saludo); } saludo.visible = false; cuerpo.add(saludo);
     const parabrisas = new T.Mesh(new T.SphereGeometry(.3, 24, 12, Math.PI * .28, Math.PI * .44, Math.PI * .16, Math.PI * .34), new T.MeshStandardMaterial({color: 0x20242c, transparent: true, opacity: .66, roughness: .08, metalness: .5, side: T.DoubleSide}));
     parabrisas.position.set(0, .9, .5); parabrisas.rotation.x = -.55; parabrisas.scale.set(.85, 1.25, 1.05); cuerpo.add(parabrisas);
@@ -333,26 +336,27 @@ export function crearArte(T, r, escena) {
     const ruedas = [];
     for (const [z, ancho] of [[.74, .095], [-.74, .13]]) { const r = new T.Group(); r.position.set(0, .36, z); cuerpo.add(r); const goma = [], aro = [], plata = [];
       pieza(goma, new T.TorusGeometry(.265, .095, 16, 36), negro, [0, 0, 0], [0, Math.PI / 2, 0], [1, 1, ancho / .095]);
-      for (const s of [-1, 1]) pieza(aro, new T.TorusGeometry(.2, .011, 8, 36), 0x8a2cf0, [s * ancho * .62, 0, 0], [0, Math.PI / 2, 0]);
+      for (const s of [-1, 1]) pieza(aro, new T.TorusGeometry(.2, .011, 8, 36), persona ? 0x8a2cf0 : claro, [s * ancho * .62, 0, 0], [0, Math.PI / 2, 0]);
       pieza(goma, new T.TorusGeometry(.19, .022, 8, 32), gris, [0, 0, 0], [0, Math.PI / 2, 0]); for (let i = 0; i < 6; i++) for (const d of [-.09, .09]) pieza(goma, redondo(.03, .2, .018), gris, [0, Math.cos(i * 1.047 + d) * .1, Math.sin(i * 1.047 + d) * .1], [i * 1.047 + d, 0, 0]);
       for (const s of z > 0 ? [-1, 1] : [1]) { pieza(plata, new T.TorusGeometry(.13, .022, 4, 30), 0xb4b8c0, [s * .075, 0, 0], [0, Math.PI / 2, 0], [1, 1, .35]); for (let i = 0; i < 6; i++) pieza(plata, redondo(.008, .12, .022), 0x70747c, [s * .075, Math.cos(i * 1.047) * .07, Math.sin(i * 1.047) * .07], [i * 1.047, 0, 0]); }
       pieza(plata, tubo(.045, .045, ancho * 2.2, 14), 0x50545c, [0, 0, 0], [0, 0, Math.PI / 2]);
-      malla(fundir(goma), liso, r); malla(fundir(aro), new T.MeshStandardMaterial({vertexColors: true, roughness: .35, metalness: .4, emissive: 0x2a0860}), r); malla(fundir(plata), cromo, r); ruedas.push(r); }
+      malla(fundir(goma), liso, r); malla(fundir(aro), new T.MeshStandardMaterial({vertexColors: true, roughness: .35, metalness: .4, emissive: persona ? 0x2a0860 : 0}), r); malla(fundir(plata), cromo, r); ruedas.push(r); }
     // calcomanias a los dos lados y al frente
     const letra = (g2, txt, x, y, tam, estilo = "800", ancho) => { g2.font = `${estilo} ${tam}px system-ui, Arial`; g2.fillStyle = "#fff"; g2.textAlign = "center"; g2.fillText(txt, x, y, ancho); };
-    for (const s of [-1, 1]) {
+    for (const s of persona ? [-1, 1] : []) {
       const poner = (m, x, y, z) => { m.position.set(s * x, y, z); m.rotation.y = s * Math.PI / 2; cuerpo.add(m); };
       poner(calcomania(.42, .46, (c, w, h) => { c.fillStyle = "#2a0a56"; c.beginPath(); c.moveTo(w * .08, 0); c.lineTo(w, h * .04); c.lineTo(w * .68, h); c.lineTo(w * .2, h * .86); c.closePath(); c.fill(); letra(c, "kira.", w * .52, h * .23, h * .22, "900", w * .8); letra(c, "Learning", w * .53, h * .39, h * .145, "800", w * .78); pulpo(c, w * .5, h * .62, h * .15); }), .228, .53, .24);
       poner(calcomania(.3, .12, (c, w, h) => { c.fillStyle = "#0e0a18"; c.beginPath(); c.moveTo(0, h * .1); c.lineTo(w, h * .25); c.lineTo(w * .82, h); c.lineTo(w * .1, h * .85); c.closePath(); c.fill(); letra(c, "Ninja", w * .46, h * .58, h * .52, "italic 700", w * .7); c.font = `italic 900 ${h * .28}px system-ui`; c.fillStyle = "#b47cff"; c.fillText("650", w * .66, h * .86); }), .212, .88, .6);
       poner(calcomania(.38, .085, (c, w, h) => letra(c, "Kawasaki", w / 2, h * .76, h * .82, "900", w * .96)), .216, .275, .02);
       poner(calcomania(.11, .11, (c, w, h) => pulpo(c, w / 2, h * .36, h * .26)), .09, .76, .74);
     }
-    const nariz = calcomania(.14, .14, (c, w, h) => pulpo(c, w / 2, h * .36, h * .27)); nariz.position.set(0, .745, 1.05); nariz.rotation.x = .12; cuerpo.add(nariz);
+    if (persona) { const nariz = calcomania(.14, .14, (c, w, h) => pulpo(c, w / 2, h * .36, h * .27)); nariz.position.set(0, .745, 1.05); nariz.rotation.x = .12; cuerpo.add(nariz); }
     g.scale.setScalar(1.12);
     return {g, cuerpo, ruedas, brazo, saludo};
   }
 
   function vehiculo(tipo, color) {
+    if (tipo === "moto") { const m = motorista(color); return {g: m.g, carroceria: m.cuerpo, ruedas: m.ruedas, fuego: new T.Group(), moto: true}; }
     if (tipo === "caza" || tipo === "blindado" || tipo === "tanque") return militar(tipo, color);
     if (tipo === "helicoptero" || tipo === "avion") return aeronave(tipo, color);
     if (tipo === "volador") return volador(color);
@@ -521,18 +525,26 @@ export function crearArte(T, r, escena) {
         gl_FragColor = vec4(c, 1.0); }`});
   const cielo = new T.Mesh(new T.SphereGeometry(700, 32, 20), cieloMat); cielo.renderOrder = -1; cielo.frustumCulled = false; escena.add(cielo);
   { const otra = new T.Scene(); otra.add(new T.Mesh(new T.SphereGeometry(50, 24, 16), cieloMat)); const bajo = new T.Mesh(new T.CircleGeometry(49, 24), new T.MeshBasicMaterial({color: 0x59703f})); bajo.rotation.x = -Math.PI / 2; bajo.position.y = -3; otra.add(bajo); const pm = new T.PMREMGenerator(r); escena.environment = pm.fromScene(otra, .03).texture; pm.dispose(); }
-  { const l = []; for (let i = 0; i < 30; i++) { const a = i / 30 * 6.283 + azar() * .15, d = 330 + azar() * 90, alto = 35 + azar() * 75, g = new T.ConeGeometry(50 + azar() * 45, alto, 18, 8), p = g.attributes.position;
+  { const l = []; for (let i = 0; i < 30; i++) { const a = i / 30 * 6.283 + azar() * .15, d = 640 + azar() * 130, alto = 70 + azar() * 120, g = new T.ConeGeometry(90 + azar() * 80, alto, 18, 8), p = g.attributes.position;
       for (let k = 0; k < p.count; k++) { const m = 1 + ruido3(p.getX(k) * .05 + i, p.getY(k) * .07, p.getZ(k) * .05) * .28; p.setXYZ(k, p.getX(k) * m, p.getY(k) * (1 + (m - 1) * .4), p.getZ(k) * m); }
       g.computeVertexNormals(); const ng = g.toNonIndexed(); pieza(l, ng, 0x5d7560, [Math.cos(a) * d, alto / 2 - 6, Math.sin(a) * d], [0, i, 0], [1, 1, 1], .18);
       const u = l[l.length - 1], q = u.attributes.position, c = u.attributes.color; for (let k = 0; k < q.count; k++) if (q.getY(k) > alto * .62 - 6 && alto > 70) c.setXYZ(k, .82, .86, .92); else if (q.getY(k) > alto * .32) c.setXYZ(k, c.getX(k) * 1.35, c.getY(k) * 1.05, c.getZ(k) * 1.1); }
     malla(fundir(l), roca, escena, false).receiveShadow = false; }
-  const pastoSuelo = new T.PlaneGeometry(340, 340, 90, 90);
+  const pastoSuelo = new T.PlaneGeometry(652, 652, 220, 220);
   { const p = pastoSuelo.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), a = ruido3(x * .021, y * .026, 1.3), b = ruido3(x * .07, 2.2, y * .063); col.setRGB(.36, .56, .23, T.SRGBColorSpace); if (a > .25) col.setRGB(.55, .6, .27, T.SRGBColorSpace); else if (a < -.3) col.setRGB(.27, .47, .22, T.SRGBColorSpace); const k = 1.2 + b * .2; c[i * 3] = col.r * k; c[i * 3 + 1] = col.g * k; c[i * 3 + 2] = col.b * k; } pastoSuelo.setAttribute("color", new T.BufferAttribute(c, 3)); }
-  const tc = TEX.cesped.clone(); tc.repeat.set(70, 70); tc.needsUpdate = true;
+  const colorLlano = pastoSuelo.attributes.color.array.slice();
+  const tc = TEX.cesped.clone(); tc.repeat.set(134, 134); tc.needsUpdate = true;
   const isla = malla(pastoSuelo, new T.MeshStandardMaterial({map: tc, bumpMap: tc, bumpScale: 1.5, vertexColors: true, roughness: .96, envMapIntensity: .35}), escena, false); isla.rotation.x = -Math.PI / 2;
-  { const l = []; pieza(l, new T.BoxGeometry(350, 2.2, 350), 0xdcc690, [0, -1.17, 0], [0, 0, 0], [1, 1, 1], .06); malla(fundir(l), liso, escena, false); }
-  const olas = TEX.olas; olas.repeat.set(110, 110);
-  const mar = malla(new T.PlaneGeometry(2400, 2400), new T.MeshStandardMaterial({color: 0x15618c, roughness: .16, metalness: .25, bumpMap: olas, bumpScale: 3}), escena, false); mar.rotation.x = -Math.PI / 2; mar.position.y = -1.6;
+  { const l = []; pieza(l, new T.BoxGeometry(662, 2.2, 662), 0xdcc690, [0, -1.17, 0], [0, 0, 0], [1, 1, 1], .06); malla(fundir(l), liso, escena, false); }
+  const olas = TEX.olas; olas.repeat.set(260, 260);
+  const mar = malla(new T.PlaneGeometry(5600, 5600), new T.MeshStandardMaterial({color: 0x15618c, roughness: .16, metalness: .25, bumpMap: olas, bumpScale: 3}), escena, false); mar.rotation.x = -Math.PI / 2; mar.position.y = -1.6;
+
+  function relieve(f) {                                           // levanta las montañas y las pinta: pasto, tierra, roca y nieve
+    altura = f; const p = pastoSuelo.attributes.position, c = pastoSuelo.attributes.color, tierra = new T.Color().setRGB(.5, .42, .27, T.SRGBColorSpace), piedra = new T.Color().setRGB(.5, .49, .47, T.SRGBColorSpace), nieve = new T.Color().setRGB(.96, .97, 1, T.SRGBColorSpace), q = new T.Color();
+    const paso = (a, b, v) => Math.max(0, Math.min(1, (v - a) / (b - a)));
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = -p.getY(i), h = f(x, z), r = ruido3(x * .09, h * .1, z * .09) * 3.5; p.setZ(i, h); q.fromArray(colorLlano, i * 3); if (h > 0) { q.lerp(tierra, paso(5, 17, h + r) * .85); q.lerp(piedra, paso(19, 29, h + r)); q.lerp(nieve.clone().multiplyScalar(1.15), paso(36, 41, h + r * 1.4)); } c.setXYZ(i, q.r, q.g, q.b); }
+    p.needsUpdate = c.needsUpdate = true; pastoSuelo.computeVertexNormals(); pastoSuelo.computeBoundingSphere(); claveMatas = "";
+  }
 
   // matas de pasto alrededor de la camara
   const briznas = []; for (let i = 0; i < 7; i++) { const g = new T.PlaneGeometry(.05, .34, 1, 2), p = g.attributes.position; for (let k = 0; k < p.count; k++) { const h = (p.getY(k) + .17) / .34; p.setXYZ(k, p.getX(k) * (1 - h * .85), p.getY(k) + .17, h * h * .09); } const n = g.attributes.normal; for (let k = 0; k < n.count; k++) n.setXYZ(k, 0, 1, 0); g.setIndex([...g.index.array, ...Array.from(g.index.array).reverse()]); const a = i * 2.4; pieza(briznas, g, 0xffffff, [Math.cos(a) * .14 * (i % 3), 0, Math.sin(a) * .14 * (i % 3)], [Math.sin(a) * .16, a, Math.cos(a) * .16], [1.1, .48 + (i % 4) * .13, 1.1]); const u = briznas[briznas.length - 1], q = u.attributes.position, c = u.attributes.color; for (let k = 0; k < q.count; k++) { const h = Math.min(1, q.getY(k) / .34); c.setXYZ(k, .14 + h * .25, .31 + h * .34, .07 + h * .08); } }
@@ -546,12 +558,12 @@ export function crearArte(T, r, escena) {
     let n = 0; const i0 = Math.round(cx * 4 / PASO), j0 = Math.round(cz * 4 / PASO), o = new T.Object3D();
     for (let i = -LADO; i < LADO && n < MATAS; i++) for (let j = -LADO; j < LADO && n < MATAS; j++) {
       const gi = i0 + i, gj = j0 + j, px = (gi + hash(gi, gj) - .5) * PASO, pz = (gj + hash(gj, gi) - .5) * PASO, d = Math.hypot(i, j) / LADO;
-      if (d > 1 || Math.abs(px) > 168 || Math.abs(pz) > 168) continue;
+      if (d > 1 || Math.abs(px) > 318 || Math.abs(pz) > 318 || altura(px, pz) > 15) continue;
       if (W.arena ? Math.abs(px) < 3 && Math.abs(pz) < 3 : Math.abs(px) < 3 || Math.abs(pz) < 3 || Math.abs(px) < 76 && (Math.abs(pz + 64) < 2.4 || Math.abs(pz - 70) < 2.4) || (W.aeropuertos || []).some(q => Math.abs(px - q.x) < q.w / 2 + .3 && Math.abs(pz - q.z) < q.d / 2 + .3) || W.casas.some(c => px > c.x0 - .2 && px < c.x1 + .2 && pz > c.z0 - .2 && pz < c.z1 + .2)) continue;
-      o.position.set(px, 0, pz); o.rotation.y = hash(gi + 7, gj) * 6.28; o.scale.setScalar((.55 + hash(gi, gj + 3) * .75) * Math.min(1, (1 - d) * 3.5)); o.updateMatrix(); matas.setMatrixAt(n++, o.matrix);
+      o.position.set(px, altura(px, pz), pz); o.rotation.y = hash(gi + 7, gj) * 6.28; o.scale.setScalar((.55 + hash(gi, gj + 3) * .75) * Math.min(1, (1 - d) * 3.5)); o.updateMatrix(); matas.setMatrixAt(n++, o.matrix);
     }
     matas.count = n; matas.instanceMatrix.needsUpdate = true;
   }
-  return {redondo, capsula, bola, prop, cofre, cuerpo, planeador, construcciones, vehiculo, motorista, paracaidas, matas,
-    actualizar(dt, cam, W, conPasto) { cieloMat.uniforms.t.value += dt; cielo.position.copy(cam.position); olas.offset.x += dt * .012; olas.offset.y += dt * .007; matas.visible = conPasto && !!W && cam.position.y < 30; if (matas.visible) sembrar(W, cam.position.x, cam.position.z); }};
+  return {redondo, capsula, bola, prop, cofre, cuerpo, planeador, relieve, construcciones, vehiculo, motorista, paracaidas, matas,
+    actualizar(dt, cam, W, conPasto) { cieloMat.uniforms.t.value += dt; cielo.position.copy(cam.position); olas.offset.x += dt * .012; olas.offset.y += dt * .007; matas.visible = conPasto && !!W && cam.position.y - altura(cam.position.x, cam.position.z) < 30; if (matas.visible) sembrar(W, cam.position.x, cam.position.z); }};
 }
