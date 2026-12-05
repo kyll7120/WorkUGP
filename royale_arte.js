@@ -355,7 +355,110 @@ export function crearArte(T, r, escena) {
     return {g, cuerpo, ruedas, brazo, saludo};
   }
 
+  const LIBREAS = [
+    {nombre: "Teresita", lema: "La Reyna de Rampa", techo: "PALACIOS DYNASTY", base: "#f4f3fa", a: "#2438d8", b: "#8a3ae0", c: "#38b8ff", rutas: "San José · San Jacinto · Soyapango", num: "12", neon: 0x7a4aff, asiento: 0x4a2a9a, estilo: "olas"},
+    {nombre: "Santos Carlos", lema: "El Consentido", techo: "SANTOS CARLOS 44", base: "#f7f9fc", a: "#0a4ac8", b: "#0a2a78", c: "#35a8ee", rutas: "San Rafael · El Carmen · Cojutepeque", num: "44", neon: 0x20a8ff, asiento: 0x14428a, estilo: "llamas"},
+    {nombre: "La Bendecida", lema: "Dios guía mi camino", techo: "EL REY DEL CAMINO", base: "#fbf6ee", a: "#d8141c", b: "#8a0a2a", c: "#ffa818", rutas: "Centro · Redondel · Villa Sur", num: "7", neon: 0xff3a20, asiento: 0x8a1420, estilo: "llamas"}];
+  function adornos(L, espejo) {                                  // los dibujos del costado
+    return (g, w, h) => {
+      g.fillStyle = L.base; g.fillRect(0, 0, w, h); g.save(); if (espejo) { g.translate(w, 0); g.scale(-1, 1); }
+      const franja = (color, y, alto, fase, largo) => { g.fillStyle = color; g.beginPath(); if (L.estilo === "olas") { g.moveTo(0, h * (y + alto)); for (let i = 0; i <= 40; i++) { const x = i / 40; g.lineTo(x * w * largo, h * (y + Math.sin(x * 11 + fase) * .17 * (1 - x * .3))); } for (let i = 40; i >= 0; i--) { const x = i / 40; g.lineTo(x * w * largo, h * (y + alto * (1 - x) + Math.sin(x * 11 + fase) * .17 * (1 - x * .3) + .02)); } } else { g.moveTo(w * largo, h); g.lineTo(w * largo, h * (y + alto)); for (let i = 0; i < 6; i++) { const x = largo - i * largo / 6; g.quadraticCurveTo(w * (x - .02), h * (y + .3), w * (x - .13), h * (y - .22 + (i % 2) * .2 + fase * .04)); g.quadraticCurveTo(w * (x - .08), h * (y + .35), w * (x - largo / 6), h * (y + alto)); } g.lineTo(0, h); } g.closePath(); g.fill(); };
+      franja(L.c, .3, .5, 0, 1); franja(L.a, .48, .42, 1.4, .94); franja(L.b, .7, .3, 3.1, .86);
+      g.strokeStyle = "#fff"; g.lineWidth = h * .018; for (let k = 0; k < 4; k++) { g.beginPath(); g.moveTo(0, h * (.9 - k * .13)); g.bezierCurveTo(w * .3, h * (.2 + k * .1), w * .55, h * (1.05 - k * .12), w * (.8 + k * .05), h * (.35 + k * .1)); g.stroke(); }
+      g.fillStyle = L.a; g.fillRect(0, 0, w, h * .045); g.fillStyle = L.c; g.fillRect(0, h * .06, w, h * .03); g.restore();
+      g.textAlign = "center"; g.lineJoin = "round"; g.font = `italic 900 ${h * .3}px Georgia, serif`; g.lineWidth = h * .05; g.strokeStyle = L.b; g.strokeText(L.num, w * (espejo ? .83 : .17), h * .4); g.fillStyle = "#fff"; g.fillText(L.num, w * (espejo ? .83 : .17), h * .4);
+    };
+  }
+  function rotulo(texto, L, fondo, estilo, tam = .72) { return (g, w, h) => { if (fondo) { const d = g.createLinearGradient(0, 0, w, 0); d.addColorStop(0, L.b); d.addColorStop(.5, L.a); d.addColorStop(1, L.b); g.fillStyle = d; g.fillRect(0, 0, w, h); g.strokeStyle = L.c; g.lineWidth = h * .07; for (let k = 0; k < 9; k++) { g.beginPath(); g.moveTo(w * k / 8 - h, h); g.quadraticCurveTo(w * k / 8, h * .1, w * k / 8 + h * 1.4, 0); g.stroke(); } } g.font = `${estilo} ${h * tam}px "Brush Script MT", "Segoe Script", Georgia, cursive`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round"; g.lineWidth = h * .16; g.strokeStyle = fondo ? "#0a0a2a" : "#fff"; g.strokeText(texto, w / 2, h * .54, w * .94); g.fillStyle = fondo ? "#fff" : L.a; g.fillText(texto, w / 2, h * .54, w * .94); }; }
+  function coaster(variante) {                                   // microbus tipo coaster, tuneado y con interior
+    const L = LIBREAS[variante % LIBREAS.length], g = new T.Group(), carroceria = new T.Group(); g.add(carroceria);
+    const base = new T.Color(L.base).getHex(), ca = new T.Color(L.a).getHex(), cb = new T.Color(L.b).getHex(), cc = new T.Color(L.c).getHex(), negro = 0x14151a, l = [], det = [], cr = [], dentro = [];
+    const caja = (lista, x0, y0, z0, x1, y1, z1, color) => { const q = new T.BoxGeometry(x1 - x0, y1 - y0, z1 - z0); pieza(lista, q, color, [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2]); q.dispose(); };
+    const barra = (lista, p, q, rad, color) => { const d = V(...q).sub(V(...p)), e = new T.Euler().setFromQuaternion(new T.Quaternion().setFromUnitVectors(V(0, 1, 0), d.clone().normalize())), m = V(...p).add(V(...q)).multiplyScalar(.5); pieza(lista, tubo(rad, rad, d.length(), 8), color, [m.x, m.y, m.z], [e.x, e.y, e.z]); };
+    // carroceria abierta por las ventanas para ver desde dentro
+    caja(dentro, -1.2, .64, -3.4, 1.2, .74, 3.34, 0x3a3d45); caja(det, -1.15, .45, -3.25, 1.15, .66, 3.2, negro);
+    for (const s of [-1, 1]) { caja(l, s * 1.16 - .045, .6, -3.4, s * 1.16 + .045, 1.52, 3.36, base); caja(l, s * 1.16 - .045, 2.62, -3.4, s * 1.16 + .045, 2.9, 3.36, base);
+      for (const z of [3.3, 1.45, .22, -1.02, -2.27, -3.34]) caja(l, s * 1.16 - .05, 1.5, z - .055, s * 1.16 + .05, 2.64, z + .055, z === 3.3 || z === -3.34 ? base : 0x23262e);
+      caja(l, s * 1.2 - .02, 1.5, -3.4, s * 1.2 + .02, 1.56, 3.36, ca); caja(l, s * 1.2 - .02, 2.58, -3.4, s * 1.2 + .02, 2.64, 3.36, cb);
+      barra(cr, [s * 1.27, .52, -1.3], [s * 1.27, .52, 1.45], .045, 0xe8ecf2); for (const z of [-1.3, .1, 1.45]) barra(cr, [s * 1.27, .52, z], [s * 1.1, .62, z], .028, 0xc8ccd4);
+      for (const z of [2.15, -1.95]) pieza(cr, new T.TorusGeometry(.64, .045, 8, 24, Math.PI), 0xe8ecf2, [s * 1.215, .52, z], [0, Math.PI / 2, 0]);
+      barra(cr, [s * 1.18, 2.35, 3.3], [s * 1.55, 2.42, 3.6], .028, 0xd8dce4); barra(cr, [s * 1.18, 1.7, 3.34], [s * 1.55, 1.85, 3.6], .022, 0xd8dce4); caja(det, s * 1.55 - .09, 1.82, 3.54, s * 1.55 + .09, 2.46, 3.66, negro); caja(l, s * 1.55 - .1, 2.43, 3.53, s * 1.55 + .1, 2.52, 3.67, ca); }
+    caja(l, -1.2, .6, 3.32, 1.2, 1.52, 3.42, base); caja(l, -1.2, 2.4, 3.3, 1.2, 2.9, 3.42, base); caja(det, -.025, 1.52, 3.36, .025, 2.4, 3.4, negro);
+    for (const s of [-1, 1]) caja(l, s * 1.13 - .07, 1.5, 3.3, s * 1.13 + .07, 2.42, 3.42, base);
+    caja(l, -1.2, .6, -3.46, 1.2, 1.62, -3.38, base); caja(l, -1.2, 2.5, -3.46, 1.2, 2.9, -3.38, base); for (const x of [-1.13, 0, 1.13]) caja(l, x - .06, 1.6, -3.45, x + .06, 2.52, -3.39, 0x23262e);
+    caja(l, -1.22, 2.88, -3.46, 1.22, 3.0, 3.42, base); pieza(l, redondo(2.2, .2, 6.5), base, [0, 3.03, -.05]); pieza(l, redondo(1.5, .22, 1.2), ca, [0, 3.08, 2.55]); caja(dentro, -1.14, 2.85, -3.36, 1.14, 2.885, 3.28, 0xd8d6e4);
+    // frente: parrilla, luces y tumbaburros cromado
+    caja(det, -.72, .76, 3.4, .72, 1.02, 3.445, negro); for (let i = 0; i < 4; i++) barra(cr, [-.7, .8 + i * .065, 3.455], [.7, .8 + i * .065, 3.455], .012, 0xe8ecf2);
+    for (const s of [-1, 1]) { caja(cr, s * .93 - .2, .78, 3.39, s * .93 + .2, 1.02, 3.455, 0xd8dce4); pieza(det, bola(.08, 14, 10), 0xfff6d0, [s * .86, .9, 3.46], [0, 0, 0], [1.2, 1, .5]); pieza(det, bola(.065, 12, 8), 0xffa820, [s * 1.04, .9, 3.455], [0, 0, 0], [.9, 1.1, .5]); }
+    for (const y of [.46, .66]) barra(cr, [-1.2, y, 3.66], [1.2, y, 3.66], .055, 0xeef1f6); for (const x of [-1.2, -.46, .46, 1.2]) barra(cr, [x, .38, 3.66], [x, .96, 3.66], .045, 0xeef1f6);
+    barra(cr, [-1.2, .96, 3.66], [-.46, .96, 3.66], .04, 0xeef1f6); barra(cr, [.46, .96, 3.66], [1.2, .96, 3.66], .04, 0xeef1f6); pieza(cr, new T.TorusGeometry(.46, .045, 8, 24, Math.PI), 0xeef1f6, [0, .96, 3.66]);
+    for (const x of [-.92, -.68, .68, .92]) { pieza(cr, tubo(.1, .1, .07, 16), 0xd8dce4, [x, .56, 3.7], [Math.PI / 2, 0, 0]); pieza(det, bola(.07, 12, 8), 0xe8f4ff, [x, .56, 3.735], [0, 0, 0], [1, 1, .4]); }
+    caja(det, -.3, .42, 3.7, .3, .6, 3.73, 0x1a2a6a); for (const x of [-.62, .62]) barra(det, [x * .15, 1.53, 3.45], [x, 1.63, 3.45], .01, negro);
+    for (let i = -4; i <= 4; i++) pieza(det, bola(.04, 10, 8), i % 2 ? 0xffb020 : 0xff4028, [i * .25, 2.84, 3.43]);
+    // trasera
+    for (const s of [-1, 1]) { caja(det, s * .96 - .13, .9, -3.49, s * .96 + .13, 1.3, -3.455, 0xe0201a); caja(det, s * .96 - .13, .72, -3.49, s * .96 + .13, .86, -3.455, 0xffa820); pieza(cr, tubo(.07, .07, .4, 10), 0xc8ccd4, [s * .75, .46, -3.45], [Math.PI / 2, 0, 0]); }
+    barra(cr, [-1.2, .55, -3.55], [1.2, .55, -3.55], .06, 0xe8ecf2);
+    // techo: parrilla cromada, aletas, cornetas y aleron
+    for (const s of [-1, 1]) { barra(cr, [s * .95, 3.3, -3.0], [s * .95, 3.3, 1.3], .035, 0xd8dce4); for (const z of [-3, -2, -1, 0, 1.3]) barra(cr, [s * .95, 3.08, z], [s * .95, 3.3, z], .025, 0xd8dce4); }
+    for (const z of [-3, -1.6, -.2, 1.3]) barra(cr, [-.95, 3.3, z], [.95, 3.3, z], .025, 0xd8dce4);
+    const aleta = (x, z, alto, color) => { const f = new T.Shape(); f.moveTo(.34, 0); f.quadraticCurveTo(.05, alto * .5, -.5, alto); f.quadraticCurveTo(-.26, alto * .38, -.34, 0); f.closePath(); const q = new T.ExtrudeGeometry(f, {depth: .07, bevelEnabled: false}); q.translate(0, 0, -.035); q.rotateY(-Math.PI / 2); pieza(l, q, color, [x, 3.28, z]); q.dispose(); };
+    for (const s of [-1, 1]) { aleta(s * .95, .8, .46, ca); aleta(s * .95, -.5, .36, cb); aleta(s * .95, -2.6, .62, ca); aleta(s * .55, -2.85, .42, cc);
+      pieza(cr, tubo(.14, .045, .62, 14), 0xeef1f6, [s * .38, 3.26, 1.75], [Math.PI / 2, 0, 0]); pieza(det, bola(.05), ca, [s * .38, 3.26, 2.07]); }
+    barra(cr, [-1.05, 3.62, -3.2], [1.05, 3.62, -3.2], .02, 0xd8dce4); pieza(l, redondo(2.35, .08, .42), ca, [0, 3.56, -3.2], [-.12, 0, 0]); for (const s of [-1, 1]) caja(l, s * .8 - .04, 3.1, -3.24, s * .8 + .04, 3.55, -3.14, cb);
+    // interior: tablero, asientos y adornos
+    caja(dentro, -1.12, .74, 3.0, 1.12, 1.44, 3.31, 0x1c1e26); pieza(dentro, redondo(2.22, .09, .42), cb, [0, 1.45, 3.12]);
+    for (const [x, c] of [[.42, 0x40d0ff], [.64, 0xffd040], [.86, 0x40ff90]]) pieza(dentro, new T.TorusGeometry(.07, .012, 6, 18), c, [x, 1.5, 2.96], [-.5, 0, 0]);
+    caja(dentro, -.62, 1.49, 2.98, -.14, 1.64, 3.1, negro); for (const x of [-.52, -.24]) pieza(dentro, tubo(.055, .055, .02, 14), cc, [x, 1.565, 2.97], [Math.PI / 2, 0, 0]);
+    pieza(dentro, redondo(.34, .08, .05), negro, [.05, 2.3, 3.2]); barra(dentro, [.05, 2.34, 3.22], [.05, 2.42, 3.31], .012, negro); barra(dentro, [.65, 1.0, 2.95], [.65, 1.5, 2.72], .04, negro);
+    for (const [x, z] of [[.65, 2.05], [-.65, 2.05], [.65, .85], [-.65, .85], [.65, -.4], [-.65, -.4], [.65, -1.65], [-.65, -1.65], [0, -2.9]]) { const w = x ? .72 : 2.1; pieza(dentro, redondo(w, .16, .52), L.asiento, [x, 1.0, z]); pieza(dentro, redondo(w, .72, .14), L.asiento, [x, 1.38, z - .33], [-.08, 0, 0]); pieza(dentro, redondo(w * .8, .1, .16), cc, [x, 1.74, z - .36]); caja(dentro, x - w * .35, .74, z - .2, x + w * .35, .94, z + .2, negro); }
+    for (const s of [-1, 1]) barra(cr, [s * .12, 2.74, -3.2], [s * .12, 2.74, 1.5], .02, 0xd8dce4); for (const z of [1.5, -.4, -2.3]) barra(cr, [.12, .74, z], [.12, 2.85, z], .022, 0xd8dce4);
+    for (const s of [-1, 1]) pieza(dentro, tubo(.14, .14, .08, 18), negro, [s * .7, 2.72, -3.3], [Math.PI / 2, 0, 0]);
+    for (const [lista, m] of [[l, pintura], [det, liso], [cr, cromo], [dentro, liso]]) malla(fundir(lista), m, carroceria);
+    const luces = new T.MeshBasicMaterial({color: L.neon, fog: false}); for (const s of [-1, 1]) { malla(new T.BoxGeometry(.05, .035, 6.3), luces, carroceria, false).position.set(s * 1.1, 2.83, -.05); malla(new T.BoxGeometry(.06, .05, 4.2), luces, carroceria, false).position.set(s * 1.12, .43, -.1); }
+    // vidrios
+    const vidrio = new T.MeshStandardMaterial({color: 0x9fd0f0, transparent: true, opacity: .13, roughness: .05, metalness: .5, side: T.DoubleSide, depthWrite: false});
+    const cristal = (w, h, x, y, z, ry) => { const m = malla(new T.PlaneGeometry(w, h), vidrio, carroceria, false); m.position.set(x, y, z); m.rotation.y = ry; };
+    for (const s of [-1, 1]) cristal(6.6, 1.1, s * 1.15, 2.08, -.03, Math.PI / 2); cristal(2.2, .9, 0, 1.97, 3.36, 0); cristal(2.2, .9, 0, 2.06, -3.42, 0);
+    // pintura y rotulos
+    const pon = (m, x, y, z, ry) => { m.position.set(x, y, z); m.rotation.y = ry; carroceria.add(m); return m; };
+    for (const s of [-1, 1]) { pon(calcomania(6.74, .9, adornos(L, s < 0)), s * 1.212, 1.05, -.02, s * Math.PI / 2); pon(calcomania(4.6, .23, rotulo(L.techo, L, true, "italic 900", .8)), s * 1.215, 2.76, -.2, s * Math.PI / 2); pon(calcomania(1.5, .2, rotulo(L.nombre, L, false, "italic 700", .86)), s * 1.23, 1.35, -1.1, s * Math.PI / 2); }
+    pon(calcomania(2.3, .46, rotulo(L.nombre, L, true, "italic 700", .82)), 0, 2.64, 3.432, 0);
+    pon(calcomania(1.9, .17, rotulo(L.lema, L, true, "italic 700", .86)), 0, 1.44, 3.432, 0);
+    pon(calcomania(2.3, .2, rotulo(L.rutas, L, false, "italic 800", .62)), 0, 1.22, 3.428, 0);
+    for (const s of [-1, 1]) pon(calcomania(.36, .26, rotulo(L.num, L, false, "italic 900", .9)), s * .55, 1.09, 3.432, 0);
+    pon(calcomania(2.2, .46, rotulo(L.nombre, L, true, "italic 700", .8)), 0, 1.3, -3.472, Math.PI);
+    pon(calcomania(2.0, .22, rotulo(L.lema, L, false, "italic 700", .8)), 0, .86, -3.472, Math.PI);
+    // timon, palanca de cambios, dados y manos del conductor
+    const timon = new T.Group(); timon.position.set(.65, 1.64, 2.62); timon.rotation.x = -.72; carroceria.add(timon); const aro = new T.Group(); timon.add(aro);
+    { const q = [], q2 = []; pieza(q, new T.TorusGeometry(.27, .033, 10, 32), negro); pieza(q2, new T.TorusGeometry(.232, .013, 8, 32), 0xeef1f6); pieza(q2, new T.TorusGeometry(.305, .011, 8, 32), cc); for (const g2 of [0, 2.09, 4.19]) barra(q2, [0, 0, 0], [Math.sin(g2) * .26, Math.cos(g2) * .26, 0], .017, 0xd8dce4); pieza(q2, tubo(.065, .065, .05, 16), ca, [0, 0, 0], [Math.PI / 2, 0, 0]); malla(fundir(q), liso, aro); malla(fundir(q2), cromo, aro); }
+    const palanca = new T.Group(); palanca.position.set(.08, .84, 2.78); carroceria.add(palanca);
+    { const q = [], q2 = [], q3 = []; barra(q, [0, 0, 0], [0, .76, 0], .022, 0xe8ecf2); pieza(q2, bola(.075, 18, 14), cc, [0, .82, 0]); pieza(q2, tubo(.032, .045, .08, 12), negro, [0, .73, 0]); pieza(q3, tubo(.05, .13, .14, 10), negro, [0, .07, 0]); malla(fundir(q), cromo, palanca); malla(fundir(q2), pintura, palanca); malla(fundir(q3), liso, palanca); }
+    const dados = new T.Group(); dados.position.set(.05, 2.26, 3.18); carroceria.add(dados);
+    { const q = []; for (const [x, y, color] of [[-.06, -.2, 0xf4f4f6], [.07, -.27, L.neon]]) { barra(q, [0, 0, 0], [x, y, 0], .005, 0xe8e8ea); pieza(q, redondo(.055, .055, .055), color, [x, y - .04, 0], [.4, .5, .3]); } malla(fundir(q), liso, dados); }
+    const piel = new T.MeshStandardMaterial({color: 0xc8906c, roughness: .8}), manga = new T.MeshStandardMaterial({color: new T.Color(L.a).multiplyScalar(.8), roughness: .85});
+    const manos = new T.Group(); carroceria.add(manos); manos.visible = false;
+    const brazo = hombro => { const b = new T.Group(); manos.add(b); const alto = malla(tubo(1, 1, 1, 10), manga, b, false), bajo = malla(tubo(1, 1, 1, 10), piel, b, false), mano = malla(bola(.058, 12, 10), piel, b, false); const poner = (m, p, q, r) => { const d = q.clone().sub(p); m.position.copy(p).add(q).multiplyScalar(.5); m.scale.set(r, d.length(), r); m.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize()); };
+      return {b, ir(h) { const codo = hombro.clone().add(h).multiplyScalar(.5).add(V(0, -.16, -.04)); poner(alto, hombro, codo, .062); poner(bajo, codo, h, .042); mano.position.copy(h); }, mano: null}; };
+    const izq = brazo(V(1.0, 1.66, 1.92)), der = brazo(V(.32, 1.66, 1.92)), actual = V(.42, 1.62, 2.66), meta = V(0, 0, 0);
+    // llantas
+    const ruedas = [], goma = [], rin = []; pieza(goma, new T.TorusGeometry(.38, .16, 12, 28), 0x101013, [0, 0, 0], [0, Math.PI / 2, 0], [1, 1, 1.15]); pieza(rin, tubo(.3, .3, .24, 22), 0xe4e8ee, [0, 0, 0], [0, 0, Math.PI / 2]); for (let i = 0; i < 8; i++) pieza(rin, redondo(.28, .065, .065), 0x8a929c, [0, Math.cos(i * .785) * .18, Math.sin(i * .785) * .18]); pieza(rin, tubo(.05, .11, .4, 14), 0xf4f6fa, [0, 0, 0], [0, 0, Math.PI / 2]);
+    const gm = fundir(goma), rm = fundir(rin);
+    for (const [x, z] of [[1.14, 2.15], [-1.14, 2.15], [1.14, -1.95], [-1.14, -1.95]]) { const eje = new T.Group(); eje.position.set(x, .52, z); g.add(eje); const giro = new T.Group(); eje.add(giro); malla(gm, liso, giro); malla(rm, cromo, giro); ruedas.push(giro); }
+    const fuego = new T.Group(); carroceria.add(fuego); fuego.visible = false; for (const x of [-.75, .75]) { const f = new T.Mesh(new T.ConeGeometry(.11, .8, 10), new T.MeshBasicMaterial({color: L.neon, transparent: true, opacity: .8, depthWrite: false})); f.rotation.x = -Math.PI / 2; f.position.set(x, .46, -4.1); fuego.add(f); }
+    const PUESTOS = {N: [0, 0], 1: [-.42, .36], 2: [-.42, -.34], 3: [0, .38], 4: [0, -.36], 5: [.42, .36], R: [.42, -.34]};
+    function anima(dt, c, q) {
+      const k = Math.min(1, dt * 11), [lado, frente] = PUESTOS[c.marcha || "N"]; palanca.rotation.z += (lado - palanca.rotation.z) * k; palanca.rotation.x += (frente - palanca.rotation.x) * k;
+      aro.rotation.z += ((c.giro || 0) * -1.5 - aro.rotation.z) * Math.min(1, dt * 8); dados.rotation.z = (c.giro || 0) * -.5 * Math.min(1, Math.abs(c.vel || 0) / 12) + Math.sin(q.reloj * 5) * .08; dados.rotation.x = Math.sin(q.reloj * 3.7) * .06;
+      manos.visible = q.manos; if (!q.manos) return;
+      const volante = (x, y) => { const s = aro.rotation.z; return meta.set(x * Math.cos(s) - y * Math.sin(s), x * Math.sin(s) + y * Math.cos(s), 0).applyEuler(timon.rotation).add(timon.position).clone(); };
+      izq.ir(volante(.25, .06)); der.b.visible = !q.fumando;
+      const destino = c.cambio > 0 ? V(0, .83, 0).applyEuler(palanca.rotation).add(palanca.position) : volante(-.25, .06); actual.lerp(destino, Math.min(1, dt * 14)); der.ir(actual);
+    }
+    return {g, carroceria, ruedas, fuego, anima};
+  }
+
   function vehiculo(tipo, color) {
+    if (tipo === "coaster") return coaster(color);
     if (tipo === "moto") { const m = motorista(color); return {g: m.g, carroceria: m.cuerpo, ruedas: m.ruedas, fuego: new T.Group(), moto: true}; }
     if (tipo === "caza" || tipo === "blindado" || tipo === "tanque") return militar(tipo, color);
     if (tipo === "helicoptero" || tipo === "avion") return aeronave(tipo, color);
@@ -564,6 +667,6 @@ export function crearArte(T, r, escena) {
     }
     matas.count = n; matas.instanceMatrix.needsUpdate = true;
   }
-  return {redondo, capsula, bola, prop, cofre, cuerpo, planeador, relieve, construcciones, vehiculo, motorista, paracaidas, matas,
+  return {redondo, capsula, bola, coaster, prop, cofre, cuerpo, planeador, relieve, construcciones, vehiculo, motorista, paracaidas, matas,
     actualizar(dt, cam, W, conPasto) { cieloMat.uniforms.t.value += dt; cielo.position.copy(cam.position); olas.offset.x += dt * .012; olas.offset.y += dt * .007; matas.visible = conPasto && !!W && cam.position.y - altura(cam.position.x, cam.position.z) < 30; if (matas.visible) sembrar(W, cam.position.x, cam.position.z); }};
 }
