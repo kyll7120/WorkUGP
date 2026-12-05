@@ -101,6 +101,24 @@ const AEROPUERTOS = [{t: "base", n: "BASE MILITAR", x: 115, z: 27, w: 36, d: 32}
 const enAeropuerto = (x, z, m = 0) => AEROPUERTOS.some(a => Math.abs(x - a.x) < a.w / 2 + m && Math.abs(z - a.z) < a.d / 2 + m);
 const ESCUELA = {x: -48, z: 34, w: 46, d: 38};                   // Centro Escolar Albert Camus
 const enEscuela = (x, z, m = 0) => Math.abs(x - ESCUELA.x) < ESCUELA.w / 2 + m && Math.abs(z - ESCUELA.z) < ESCUELA.d / 2 + m;
+// calles: [x, z, ancho en x, largo en z]. Quedan libres: sin arboles, rocas, carros ni cosas tiradas encima
+const CALLES = [[0, 0, 5, 630], [0, 0, 630, 5], [-4, -64, 192, 4], [0, 70, 150, 4], [232, -35, 4, 70], [-100, 7, 4, 146], [92, -19, 4, 246], [11, 104, 162, 4], [16, -140, 152, 4]];
+const enCalle = (x, z, m = 0) => CALLES.some(([cx, cz, w, d]) => Math.abs(x - cx) < w / 2 + m && Math.abs(z - cz) < d / 2 + m);
+function hacerBaches(W, semilla) {                              // iguales en todas las computadoras
+  const r = dado(semilla * 7 + 3), l = [];
+  for (const [x, z, w, d] of CALLES) { const largoX = w > d, L = largoX ? w : d, A = (largoX ? d : w) / 2;
+    for (let u = -L / 2 + 6; u < L / 2 - 6; u += 7 + r() * 20) { const q = (r() * 2 - 1) * (A - .75), bx = largoX ? x + u : x + q, bz = largoX ? z + q : z + u;
+      if (alt(W, bx, bz) > .02 || enAeropuerto(bx, bz, 1) || W.casas.some(c => bx > c.x0 - 1 && bx < c.x1 + 1 && bz > c.z0 - 1 && bz < c.z1 + 1) || Math.hypot(bx, bz) < 14 || l.some(b => Math.hypot(b.x - bx, b.z - bz) < 4)) continue;
+      l.push({x: Math.round(bx * 100) / 100, z: Math.round(bz * 100) / 100, r: Math.round((.38 + r() * .5) * 100) / 100, v: Math.floor(r() * 5), a: Math.round(r() * 628) / 100}); } }
+  return l;
+}
+function bacheEn(W, x, z, yaw, T, extra = 0) {                              // el bache que pisa alguna llanta
+  if (!W.baches || !enCalle(x, z, 3)) return null;
+  const s = Math.sin(yaw), k = Math.cos(yaw), L = (T.caja?.[0] || 1.75) * .66, A = T.moto ? 0 : (T.caja?.[1] || .9) * .9;
+  for (const b of W.baches) { if (Math.abs(b.x - x) > 6 || Math.abs(b.z - z) > 6) continue;
+    for (const [f, q] of [[L, A], [L, -A], [-L, A], [-L, -A]]) { const px = x + s * f + k * q, pz = z + k * f - s * q; if ((px - b.x) ** 2 + (pz - b.z) ** 2 < (b.r + extra) ** 2) return b; } }
+  return null;
+}
 const ZOOMS = [20, 10, 5.5];
 const NUKE = {bajas: 3, cuenta: 10, radio: 85}, CON_VEHICULO = ["carro", "canon", "metralla", "obus", "misil", "kamikaze"];
 // NPC de adorno: pasa de vez en cuando en su moto morada. No choca, no recibe dano y sale igual en todas las computadoras (depende de la semilla y el reloj)
@@ -172,7 +190,7 @@ function crearMapa(semilla) {
   const r = dado(semilla), W = {cajas: [], props: new Map(), obras: new Map(), cofres: [], items: new Map(), adornos: [], rejilla: new Map()};
   const caja = (x0, y0, z0, x1, y1, z1, color, extra) => { const c = {x0, y0, z0, x1, y1, z1, color, ...extra}; W.cajas.push(c); indexar(W, c); return c; };
   const sitios = [], suelos = [];
-  W.casas = []; W.vanos = []; W.tejados = []; W.carros = []; W.montes = crearMontes();
+  W.casas = []; W.vanos = []; W.tejados = []; W.carros = []; W.montes = crearMontes(); W.calles = CALLES;
   const llano = (x, z, m) => [[0, 0], [m, m], [-m, m], [m, -m], [-m, -m], [m, 0], [-m, 0], [0, m], [0, -m]].every(([a, b]) => alt(W, x + a, z + b) < .06);
   function casa(cx, cz, w, d, pisos, color, techo, forma = "dos") {
     const x0 = cx - w / 2, x1 = cx + w / 2, z0 = cz - d / 2, z1 = cz + d / 2;
@@ -218,11 +236,11 @@ function crearMapa(semilla) {
     else if (n === "ZONA ALIEN") { casa(x, z, 12, 12, 1, 0x8a70c8, 0x45e0b0, "plano"); casa(x + 20, z + 12, 8, 8, 1, 0x6a58a8, 0x2f9a80, "cuatro"); W.adornos.push({t: "nave", x: x - 14, y: 14, z: z - 8}); }
     else for (let i = 0; i < 5; i++) casa(x + (i - 2) * 15, z + (i % 2) * 14, 9 + (i % 2), 8, 1 + (i % 3 === 0), COLORES[i], [0x6b4a8f, 0x9a4a38, 0x3f6a8a, 0x7a5a30, 0x4a7a4a][i], i % 2 ? "cuatro" : "dos");
   }
-  for (let i = 0, hechas = 0; i < 80 && hechas < 14; i++) { const x = Math.round(r() * 270 - 135), z = Math.round(r() * 270 - 135); if (Math.hypot(x, z) < 30 || !llano(x, z, 6) || enAeropuerto(x, z, 8) || enEscuela(x, z, 8) || enCamion(x, z, 8) || W.casas.some(c => x + 7 > c.x0 && x - 7 < c.x1 && z + 6.5 > c.z0 && z - 6.5 < c.z1)) continue; hechas++; casa(x, z, 8, 7, 1, elegir(r, COLORES), [0x8a5a3a, 0x9a4030, 0x4a6272][hechas % 3], hechas % 4 === 0 ? "plano" : hechas % 4 === 2 ? "cuatro" : "dos"); }
-  for (let i = 0, hechas = 0; i < 400 && hechas < 22; i++) { const x = Math.round(r() * 590 - 295), z = Math.round(r() * 590 - 295); if (Math.max(Math.abs(x), Math.abs(z)) < 175 || !llano(x, z, 9) || Math.abs(x) < 9 || Math.abs(z) < 9 || W.casas.some(c => x + 9 > c.x0 && x - 9 < c.x1 && z + 9 > c.z0 && z - 9 < c.z1)) continue; hechas++; casa(x, z, 8, 7, 1, elegir(r, COLORES), [0x8a5a3a, 0x9a4030, 0x4a6272][hechas % 3], hechas % 3 === 0 ? "plano" : hechas % 3 === 1 ? "cuatro" : "dos"); }
+  for (let i = 0, hechas = 0; i < 80 && hechas < 14; i++) { const x = Math.round(r() * 270 - 135), z = Math.round(r() * 270 - 135); if (Math.hypot(x, z) < 30 || !llano(x, z, 6) || enCalle(x, z, 7) || enAeropuerto(x, z, 8) || enEscuela(x, z, 8) || enCamion(x, z, 8) || W.casas.some(c => x + 7 > c.x0 && x - 7 < c.x1 && z + 6.5 > c.z0 && z - 6.5 < c.z1)) continue; hechas++; casa(x, z, 8, 7, 1, elegir(r, COLORES), [0x8a5a3a, 0x9a4030, 0x4a6272][hechas % 3], hechas % 4 === 0 ? "plano" : hechas % 4 === 2 ? "cuatro" : "dos"); }
+  for (let i = 0, hechas = 0; i < 400 && hechas < 22; i++) { const x = Math.round(r() * 590 - 295), z = Math.round(r() * 590 - 295); if (Math.max(Math.abs(x), Math.abs(z)) < 175 || !llano(x, z, 9) || enCalle(x, z, 7) || Math.abs(x) < 9 || Math.abs(z) < 9 || W.casas.some(c => x + 9 > c.x0 && x - 9 < c.x1 && z + 9 > c.z0 && z - 9 < c.z1)) continue; hechas++; casa(x, z, 8, 7, 1, elegir(r, COLORES), [0x8a5a3a, 0x9a4030, 0x4a6272][hechas % 3], hechas % 3 === 0 ? "plano" : hechas % 3 === 1 ? "cuatro" : "dos"); }
   W.camiones = CAMIONES.map(([x, z], i) => { caja(x - 1.3, 0, z - 2.6, x + 1.3, 2.7, z + 2.6, 0xf4f4f4, {oculta: true}); return {i, x, z}; });
   let id = 0;
-  const libre = (x, z, m) => !W.cajas.some(c => x > c.x0 - m && x < c.x1 + m && z > c.z0 - m && z < c.z1 + m) && Math.hypot(x, z) > 8 && !enAeropuerto(x, z, m + 1) && !enEscuela(x, z, m) && !enCamion(x, z, m + 2);
+  const libre = (x, z, m) => !enCalle(x, z, m + .5) && !W.cajas.some(c => x > c.x0 - m && x < c.x1 + m && z > c.z0 - m && z < c.z1 + m) && Math.hypot(x, z) > 8 && !enAeropuerto(x, z, m + 1) && !enEscuela(x, z, m) && !enCamion(x, z, m + 2);
   const prop = (t, mat, x, z, w, h, hp, color) => { const y = alt(W, x, z), p = {id: "p" + id++, t, mat, x, y, z, hp, max: hp}; p.caja = caja(x - w / 2, y - .5, z - w / 2, x + w / 2, y + h, z + w / 2, color, {prop: p.id, oculta: true}); W.props.set(p.id, p); };
   for (const [t, mat, cuantos, w, h, hp] of [["arbol", "madera", 470, .9, 5, 150], ["roca", "piedra", 180, 2.2, 1.8, 220]]) {
     for (let i = 0, hechos = 0; i < cuantos * 4 && hechos < cuantos; i++) { const x = r() * (MEDIO * 2 - 16) - MEDIO + 8, z = r() * (MEDIO * 2 - 16) - MEDIO + 8; if (libre(x, z, 3)) { prop(t, mat, x, z, w, h, hp, 0); hechos++; } }
@@ -266,13 +284,22 @@ function crearMapa(semilla) {
   for (const [x, y, z] of sitios) if (r() < .62) W.cofres.push({id: "c" + W.cofres.length, x, y, z, abierto: false});
   for (const [x, y, z] of suelos) if (r() < .75) { const a = armaAzar(r, false); poner(a, x, y, z); poner(munDe(a), x + .9, y, z + .4); if (r() < .5) poner(curaAzar(r), x - .9, y, z - .5); }
   for (let i = 0, hechos = 0; i < 300 && hechos < 50; i++) { const x = r() * 300 - 150, z = r() * 300 - 150; if (!libre(x, z, 1.5)) continue; hechos++; if (r() < .55) { const a = armaAzar(r, false); poner(a, x, .05, z); poner(munDe(a), x + .8, .05, z); } else poner(curaAzar(r), x, .05, z); }
+  W.baches = hacerBaches(W, semilla);
   return W;
 }
 const CELDA = 8;
-const claves = c => { const l = []; for (let i = Math.floor(c.x0 / CELDA); i <= Math.floor(c.x1 / CELDA); i++) for (let j = Math.floor(c.z0 / CELDA); j <= Math.floor(c.z1 / CELDA); j++) l.push(i + "," + j); return l; };
+const llave = (i, j) => (i + 4096) * 8192 + j + 4096;          // casilla de la rejilla como numero (mas rapido que texto)
+const claves = c => { const l = []; for (let i = Math.floor(c.x0 / CELDA); i <= Math.floor(c.x1 / CELDA); i++) for (let j = Math.floor(c.z0 / CELDA); j <= Math.floor(c.z1 / CELDA); j++) l.push(llave(i, j)); return l; };
 function indexar(W, c) { for (const k of claves(c)) { let l = W.rejilla.get(k); if (!l) W.rejilla.set(k, l = []); l.push(c); } }
 function desindexar(W, c) { for (const k of claves(c)) { const l = W.rejilla.get(k), i = l ? l.indexOf(c) : -1; if (i >= 0) l.splice(i, 1); } }
-function cerca(W, x0, z0, x1, z1) { const l = new Set(); for (let i = Math.floor(x0 / CELDA); i <= Math.floor(x1 / CELDA); i++) for (let j = Math.floor(z0 / CELDA); j <= Math.floor(z1 / CELDA); j++) for (const c of W.rejilla.get(i + "," + j) || []) if (!c.quitada) l.add(c); return l; }
+function cerca(W, x0, z0, x1, z1) { const l = new Set(); for (let i = Math.floor(x0 / CELDA); i <= Math.floor(x1 / CELDA); i++) for (let j = Math.floor(z0 / CELDA); j <= Math.floor(z1 / CELDA); j++) for (const c of W.rejilla.get(llave(i, j)) || []) if (!c.quitada) l.add(c); return l; }
+function celdasRayo(W, o, d, max) {                             // solo las casillas por donde pasa el rayo
+  const l = new Set(); let i = Math.floor(o[0] / CELDA), j = Math.floor(o[2] / CELDA);
+  const ax = Math.abs(d[0]), az = Math.abs(d[2]), si = d[0] > 0 ? 1 : -1, sj = d[2] > 0 ? 1 : -1, ti = ax > 1e-9 ? CELDA / ax : Infinity, tj = az > 1e-9 ? CELDA / az : Infinity;
+  let ni = ax > 1e-9 ? (si > 0 ? (i + 1) * CELDA - o[0] : o[0] - i * CELDA) / ax : Infinity, nj = az > 1e-9 ? (sj > 0 ? (j + 1) * CELDA - o[2] : o[2] - j * CELDA) / az : Infinity;
+  for (let k = 0; k < 600; k++) { for (const c of W.rejilla.get(llave(i, j)) || []) if (!c.quitada) l.add(c); if (Math.min(ni, nj) > max) break; if (ni < nj) { ni += ti; i += si; } else { nj += tj; j += sj; } }
+  return l;
+}
 function rayoCaja(o, d, c, max) {                              // distancia de entrada o null
   let a = 0, b = max;
   for (const [p, v, lo, hi] of [[o[0], d[0], c.x0, c.x1], [o[1], d[1], c.y0, c.y1], [o[2], d[2], c.z0, c.z1]]) {
@@ -286,7 +313,7 @@ function rayoMundo(W, o, d, max) {
   let dist = max, que = null;
   if (d[1] < 0) { const t = -o[1] / d[1]; if (t >= 0 && t < dist) dist = t; }
   const x = o[0] + d[0] * max, z = o[2] + d[2] * max;
-  for (const c of max < 60 ? cerca(W, Math.min(o[0], x), Math.min(o[2], z), Math.max(o[0], x), Math.max(o[2], z)) : W.cajas) { if (c.quitada) continue; const t = rayoCaja(o, d, c, dist); if (t !== null && t < dist) { dist = t; que = c; } }
+  for (const c of max < 60 ? cerca(W, Math.min(o[0], x), Math.min(o[2], z), Math.max(o[0], x), Math.max(o[2], z)) : celdasRayo(W, o, d, max)) { if (c.quitada) continue; const t = rayoCaja(o, d, c, dist); if (t !== null && t < dist) { dist = t; que = c; } }
   if (W.montes) {                                              // el rayo tambien choca con las montañas
     for (let i = 0, a = 0, antes = 0; i < 220 && a < dist; i++) { const py = o[1] + d[1] * a; if (py > 66 && d[1] >= 0) break; const g = alt(W, o[0] + d[0] * a, o[2] + d[2] * a), h = py - g;
       if (g > 0 && h <= 0) { let lo = antes, hi = a; for (let k = 0; k < 8; k++) { const m = (lo + hi) / 2; if (o[1] + d[1] * m > alt(W, o[0] + d[0] * m, o[2] + d[2] * m)) lo = m; else hi = m; } if (hi < dist) { dist = hi; que = null; } break; }
@@ -910,6 +937,7 @@ function conducir(J, c, m, dt) {
   if (vf > max) vf -= 12 * dt;
   if (m.freno) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 7 * dt);
   if (c.enSuelo) vf -= (alt(J.W, c.x + s * 1.3, c.z + k * 1.3) - alt(J.W, c.x - s * 1.3, c.z - k * 1.3)) / 2.6 * 7 * dt;     // cuesta arriba frena, cuesta abajo empuja
+  if (c.enSuelo && !T.tanque && Math.abs(vf) > 3) { const b = bacheEn(J.W, c.x, c.z, c.yaw, T, Math.abs(vf) * dt * .6); if (b && b !== J.bacheVisto) { const f = Math.min(1, Math.abs(vf) / 20) * (.6 + b.r * .5); vf *= 1 - .18 * f * (T.moto ? 1.5 : T.coaster ? .6 : 1); J.avisar({t: "bache", f: Math.min(1, f)}); } J.bacheVisto = b; } else J.bacheVisto = null;     // los baches sacuden y frenan
   vl *= Math.exp(-(m.freno ? 1.5 : 9) * dt); J.derrape = Math.abs(vl) > 3.5;
   const giro = T.coaster ? -m.x * 1.45 * Math.max(-1, Math.min(1, vf / 6)) / (1 + Math.abs(vf) / 60) : T.moto ? -m.x * 2.5 * Math.max(-1, Math.min(1, vf / 5)) / (1 + Math.abs(vf) / 60) : T.tanque ? -m.x * (vf < -.5 ? -1 : 1) * 1.15 : -m.x * (m.freno ? 2.9 : 2.15) * Math.max(-1, Math.min(1, vf / 6)) / (1 + Math.abs(vf) / 55);
   const libreAntes = !chocaCarro(J.W, c.x, c.y, c.z, c.yaw, c.tipo).length, yaw0 = c.yaw; c.yaw += giro * dt; p.yaw += giro * dt;
@@ -1440,6 +1468,7 @@ function radioTecla(k) {
 }
 const sonando = () => !radio.on ? "apagada" : radio.el ? radio.mias[radio.i].n.replace(/\.[^.]+$/, "").slice(0, 34) : TEMAS[radio.tema].n;
 function avisar(a) {
+  if (a.t === "bache") { ruido(140, .16, .15 + .5 * a.f); tono(90, 38, .2, .05 + .2 * a.f, "sine"); vista?.sacudir?.(.12 + .3 * a.f); return; }
   if (a.t === "cambio") { ruido(900, .09, .5); tono(150, 70, .12, .12, "square"); return; }
   if (a.t === "rondatac") { panel = "tienda"; soltarControles(); document.exitPointerLock?.(); Object.assign(ojo, {tk: null, modo: 0, limpio: false}); htmlB = htmlM = ""; grande = [(a.cambio ? "CAMBIO DE LADO\n" : "") + (a.atk ? "ATACAS" : "DEFIENDES"), Date.now() + 2500]; tono(440, 880, .25, .12, "square"); return; }
   if (a.t === "yatac") { if (panel === "tienda") panel = ""; grande = ["¡A JUGAR!", Date.now() + 1200]; tono(660, 1320, .2, .14, "square"); return; }
@@ -1797,7 +1826,7 @@ function ciclo(ahora) {
 
 // ================================================================ GRAFICOS
 async function graficos() {
-  const T = await import("./three.module.js"), {crearArte} = await import("./royale_arte.js?v=8");
+  const T = await import("./three.module.js"), {crearArte} = await import("./royale_arte.js?v=9");
   const r = new T.WebGLRenderer({canvas: lienzo, antialias: true, powerPreference: "high-performance"});
   r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 1.02;
   r.setPixelRatio(Math.min(1.5, devicePixelRatio)); r.shadowMap.enabled = true; r.shadowMap.type = T.PCFSoftShadowMap;
@@ -1807,7 +1836,8 @@ async function graficos() {
   escena.add(new T.HemisphereLight(0xdcebff, 0x8a8466, .75));
   const sol = new T.DirectionalLight(0xffeac4, 2.7); sol.castShadow = true; sol.shadow.mapSize.set(2048, 2048); Object.assign(sol.shadow.camera, {left: -45, right: 45, top: 45, bottom: -45, far: 220}); sol.shadow.bias = -.0003; sol.shadow.normalBias = .03; escena.add(sol, sol.target);
   const mats = new Map(), mat = (c, e = 0) => { const k = c + ":" + e; if (!mats.has(k)) mats.set(k, new T.MeshStandardMaterial({color: c, roughness: .8, emissive: e})); return mats.get(k); };
-  const claro = c => mat(c, new T.Color(c).multiplyScalar(.16).getHex());   // para que los interiores no se vean negros
+  const claro = c => mat(c, new T.Color(c).multiplyScalar(.16).getHex());
+  const aros = new Map(), aroMat = c => { if (!aros.has(c)) aros.set(c, new T.MeshBasicMaterial({color: c, transparent: true, opacity: .45})); return aros.get(c); };   // para que los interiores no se vean negros
   const cubo = new T.BoxGeometry(1, 1, 1), esfera = new T.SphereGeometry(1, 28, 20), cono = new T.ConeGeometry(1, 1, 9), roca = new T.DodecahedronGeometry(1), cil = new T.CylinderGeometry(1, 1, 1, 14);
   const malla = (g, m, x, y, z, sx, sy, sz, padre = escena) => { const o = new T.Mesh(g, m); o.position.set(x, y, z); o.scale.set(sx, sy, sz); o.castShadow = o.receiveShadow = true; padre.add(o); return o; };
   const letrero = (txt, color = "#fff", ancho = 4) => { const c = document.createElement("canvas"); c.width = 512; c.height = 96; const g = c.getContext("2d"); g.font = "900 56px system-ui"; g.textAlign = "center"; g.lineWidth = 12; g.strokeStyle = "#000b"; g.strokeText(txt, 256, 68, 500); g.fillStyle = color; g.fillText(txt, 256, 68, 500); const s = new T.Sprite(new T.SpriteMaterial({map: new T.CanvasTexture(c), transparent: true, depthWrite: false})); s.scale.set(ancho, ancho * 96 / 512, 1); return s; };
@@ -1819,7 +1849,7 @@ async function graficos() {
     arte.relieve((x, z) => alt(J.W, x, z));
     arte.construcciones(W, mundo);
     let i = 0;
-    for (const p of W.props.values()) { const g = arte.prop(p, i++); g.position.set(p.x, p.y || 0, p.z); mundo.add(g); vProps.set(p.id, g); }
+    vProps = arte.bosque(W, mundo); i += W.props.size;
     for (const c of W.cofres) { const {g, tapa} = arte.cofre(); g.position.set(c.x, c.y, c.z); mundo.add(g); const luz = malla(cil, new T.MeshBasicMaterial({color: 0xffe45e, transparent: true, opacity: .16, depthWrite: false}), 0, 1.6, 0, .75, 2.2, .75, g); luz.castShadow = false; vCofres.set(c.id, {g, tapa, luz}); }
     if (W.escuela) { const e = W.escuela; for (const [y, z, a] of [[6.1, e.z - e.d / 2 - .4, 13], [12, e.z, 22]]) { const s = letrero("CENTRO ESCOLAR ALBERT CAMUS", "#ffffff", a); s.position.set(e.x, y, z); mundo.add(s); } }
     for (const a of W.aeropuertos || []) { const s = letrero(a.n, "#9fe0ff", 16); s.position.set(a.x, 19, a.z); mundo.add(s); }
@@ -1888,7 +1918,7 @@ async function graficos() {
         else { const r = q.r * (.2 + sube), a = q.a + h.t * .12; q.m.position.set(Math.cos(a) * r, q.y * (.15 + .85 * sube) + h.t * 1.1, Math.sin(a) * r); q.m.scale.setScalar(q.rad * (.3 + .75 * sube + h.t * .025)); q.m.material.opacity = q.op * apaga; } }
       const o = 4 + h.t * 62; h.onda.scale.set(o, o, 1); h.onda.material.opacity = Math.max(0, .85 - h.t / 3); }
   }
-  function modeloArma(t, rz) { if (t === "rpg") { const g = new T.Group(); const q = (m, x, y, z, sx, sy, sz) => malla(arte.redondo(sx, sy, sz), m, x, y, z, 1, 1, 1, g); q(mat(0x4a5a34), 0, .04, .3, .17, .17, 1.15); q(mat(0x24262c), 0, -.13, .22, .08, .2, .1); q(mat(0x24262c), 0, -.12, .52, .07, .18, .08); q(mat(0x24262c), .1, .16, .34, .06, .1, .22); q(mat(0x7fe0ff, 0x1a7088), .1, .18, .47, .04, .05, .02); const c = malla(cono, mat(0xc8442a), 0, .04, 1.04, .15, .36, .15, g); c.rotation.x = Math.PI / 2; q(mat(0x6b4a2a), 0, .04, -.3, .22, .22, .14); return g; }
+  function modeloArma(t, rz) { { const real = arte.arma(t === "rpg" || t === "cuchillo" ? t : ARMAS[t]?.forma || t, new T.Color(RAREZA[rz || 0][1]).getHex()); if (real) return real; } if (t === "rpg") { const g = new T.Group(); const q = (m, x, y, z, sx, sy, sz) => malla(arte.redondo(sx, sy, sz), m, x, y, z, 1, 1, 1, g); q(mat(0x4a5a34), 0, .04, .3, .17, .17, 1.15); q(mat(0x24262c), 0, -.13, .22, .08, .2, .1); q(mat(0x24262c), 0, -.12, .52, .07, .18, .08); q(mat(0x24262c), .1, .16, .34, .06, .1, .22); q(mat(0x7fe0ff, 0x1a7088), .1, .18, .47, .04, .05, .02); const c = malla(cono, mat(0xc8442a), 0, .04, 1.04, .15, .36, .15, g); c.rotation.x = Math.PI / 2; q(mat(0x6b4a2a), 0, .04, -.3, .22, .22, .14); return g; }
     if (t === "paracaidas") { const g = new T.Group(); malla(arte.redondo(.36, .42, .22), mat(0xe8701c), 0, 0, .14, 1, 1, 1, g); malla(arte.redondo(.38, .06, .24), mat(0x2a2220), 0, .08, .14, 1, 1, 1, g); malla(arte.redondo(.06, .44, .25), mat(0x2a2220), 0, 0, .14, 1, 1, 1, g); return g; }
     if (t === "cuchillo" || t === "cuchillas") { const g = new T.Group(), hoja = mat(t === "cuchillas" ? 0x9ff0ff : 0xd8dee6, t === "cuchillas" ? 0x1a7088 : 0); for (const x of t === "cuchillas" ? [-.16, 0, .16] : [0]) { const h = malla(cono, hoja, x, 0, .42, .045, .46, .016, g); h.rotation.x = Math.PI / 2; malla(arte.redondo(.07, .06, .18), mat(0x2a2220), x, 0, .12, 1, 1, 1, g); malla(arte.redondo(.15, .04, .04), mat(0xc8a040), x, 0, .21, 1, 1, 1, g); } return g; }
     t = ARMAS[t]?.forma || t; const g = new T.Group(), c = new T.Color(RAREZA[rz || 0][1]).getHex(), oscuro = mat(0x24262c);
@@ -1942,8 +1972,9 @@ async function graficos() {
   const api = {
     reiniciar() { W = null; for (const o of gente.values()) escena.remove(o.g); gente.clear(); },
     retroceso() { culatazo = 1; },
+    sacudir(k) { temblor = Math.max(temblor, k); },
     estallar(x, z) { const h = hongo(x, z); escena.add(h.g); hongos.push(h); },
-    retrato(x, y, z, a, b, c) { cam.position.set(x, y, z); cam.lookAt(a, b, c); cam.fov = 40; cam.updateProjectionMatrix(); sol.position.set(a + 20, 60, c + 25); sol.target.position.set(a, 0, c); r.render(escena, cam); api.fijo = true; },
+    retrato(x, y, z, a, b, c) { cam.position.set(x, y, z); cam.lookAt(a, b, c); cam.fov = 40; cam.updateProjectionMatrix(); sol.position.set(a + 20, 60, c + 25); sol.target.position.set(a, 0, c); cam.updateMatrixWorld(); vProps.actualizar?.(cam); r.render(escena, cam); api.fijo = true; },
     distancia() { cam.getWorldDirection(dirCam); const o = [cam.position.x, cam.position.y, cam.position.z], d = [dirCam.x, dirCam.y, dirCam.z], m = rayoMundo(J.W, o, d, 500), g = rayoGente(J, o, d, m.dist); return g.quien ? g.dist : m.dist; },
     apunte() { const p = yoDe(J); if (!p) return null; cam.getWorldDirection(dirCam); const adel = Math.max(0, (p.x - cam.position.x) * dirCam.x + (p.y + 1.4 - cam.position.y) * dirCam.y + (p.z - cam.position.z) * dirCam.z); return {o: [cam.position.x + dirCam.x * adel, cam.position.y + dirCam.y * adel, cam.position.z + dirCam.z * adel], d: [dirCam.x, dirCam.y, dirCam.z]}; },
     dibujar(dt) {
@@ -1954,21 +1985,25 @@ async function graficos() {
       const w = lienzo.clientWidth, h = lienzo.clientHeight; if (lienzo.width !== Math.floor(w * r.getPixelRatio()) || lienzo.height !== Math.floor(h * r.getPixelRatio())) { r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
       if (W !== J.W || (J.W.cambio || 0) !== cambioVisto) { cambioVisto = J.W.cambio || 0; construirMundo(); }
       const P = J.partida, activa = P.fase !== "sala", p = yoDe(J);
-      for (const [id, g] of vProps) { const q = W.props.get(id); if (!q) { chispa(g.position.x, 1.5, g.position.z, 0x8a6a3a, 14, 8); mundo.remove(g); vProps.delete(id); } }
+      if (vProps.ids && vProps.total !== W.props.size) for (const id of vProps.ids()) if (!W.props.has(id)) { const g = vProps.quitar(id); if (g) chispa(g.x, (g.y || 0) + 1.5, g.z, 0x8a6a3a, 14, 8); }
       for (const [id, o] of W.obras) if (!vCajas.has(id)) { const g = new T.Group(); mundo.add(g); const m = new T.MeshStandardMaterial({color: MATS[o.mat].color, roughness: .8}); for (const c of o.cajas) { const q = malla(cubo, m, (c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2, (c.z0 + c.z1) / 2, c.x1 - c.x0, c.y1 - c.y0, c.z1 - c.z0, g); const l = new T.LineSegments(new T.EdgesGeometry(cubo), new T.LineBasicMaterial({color: 0x2a1a0a})); q.add(l); } vCajas.set(id, {g, m, o, t: 0}); }
       for (const [id, v] of vCajas) { if (!W.obras.has(id)) { const c = v.o.cajas[0]; chispa((c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2, (c.z0 + c.z1) / 2, MATS[v.o.mat].color, 18, 9); mundo.remove(v.g); vCajas.delete(id); } else { v.t += dt; v.g.position.y = v.t < .15 ? -(.15 - v.t) * 3 : 0; const k = v.o.hp / v.o.max; v.m.color.setHex(MATS[v.o.mat].color).multiplyScalar(.45 + .55 * k); } }
       for (const [id, v] of vItems) if (!W.items.has(id)) { mundo.remove(v); vItems.delete(id); }
-      for (const [id, it] of W.items) { let v = vItems.get(id); if (!v) { v = new T.Group(); const col = it.k === "arma" ? new T.Color(RAREZA[it.r][1]).getHex() : it.k === "cur" ? 0x30d0b0 : it.k === "medalla" ? (it.eq === 1 ? 0xff5a4a : 0x4aa8ff) : 0xd8d060; const aro = malla(cil, new T.MeshBasicMaterial({color: col, transparent: true, opacity: .45}), 0, .04, 0, .5, .05, .5, v); aro.castShadow = false; const m = it.k === "medalla" ? medalla(col, v) : it.k === "mun" ? malla(cubo, mat(0x8a8a34), 0, .3, 0, .35, .28, .25, v) : modeloArma(it.t, it.r); if (ARMAS[it.t]?.especial && it.k === "arma") { const luz = malla(cil, new T.MeshBasicMaterial({color: col, transparent: true, opacity: .2, depthWrite: false}), 0, 3, 0, .22, 6, .22, v); luz.castShadow = false; } if (it.k !== "mun") { m.scale.setScalar(1.25); m.position.y = .55; v.add(m); } v.userData.m = m; v.position.set(it.x, it.y, it.z); mundo.add(v); vItems.set(id, v); } v.visible = !p || Math.hypot(it.x - cam.position.x, it.z - cam.position.z) < 75; v.userData.m.rotation.y = reloj * 1.8; v.userData.m.position.y = (it.k === "mun" ? .3 : .6) + Math.sin(reloj * 3 + it.x) * .1; }
+      for (const [id, it] of W.items) { let v = vItems.get(id); if (!v) { v = new T.Group(); const col = it.k === "arma" ? new T.Color(RAREZA[it.r][1]).getHex() : it.k === "cur" ? 0x30d0b0 : it.k === "medalla" ? (it.eq === 1 ? 0xff5a4a : 0x4aa8ff) : 0xd8d060; const aro = malla(cil, aroMat(col), 0, .04, 0, .5, .05, .5, v); aro.castShadow = false; const m = it.k === "medalla" ? medalla(col, v) : it.k === "mun" ? malla(cubo, mat(0x8a8a34), 0, .3, 0, .35, .28, .25, v) : modeloArma(it.t, it.r); if (ARMAS[it.t]?.especial && it.k === "arma") { const luz = malla(cil, new T.MeshBasicMaterial({color: col, transparent: true, opacity: .2, depthWrite: false}), 0, 3, 0, .22, 6, .22, v); luz.castShadow = false; } if (it.k !== "mun") { m.scale.setScalar(1.25); m.position.y = .55; v.add(m); } v.userData.m = m; v.position.set(it.x, it.y, it.z); mundo.add(v); vItems.set(id, v); } v.visible = !p || Math.hypot(it.x - cam.position.x, it.z - cam.position.z) < 75; v.userData.m.rotation.y = reloj * 1.8; v.userData.m.position.y = (it.k === "mun" ? .3 : .6) + Math.sin(reloj * 3 + it.x) * .1; }
       for (const c of W.cofres) { const v = vCofres.get(c.id); v.tapa.rotation.x += ((c.abierto ? -1.9 : 0) - v.tapa.rotation.x) * Math.min(1, dt * 10); v.luz.visible = !c.abierto; v.luz.material.opacity = .12 + .08 * Math.sin(reloj * 4); }
       (W.carros || []).forEach((c, i) => { const v = vCarros[i]; if (!v) return;
         if (c.quitado) { if (v.g.parent) { chispa(c.x, c.y + 1, c.z, 0x30343a, 30, 11); mundo.remove(v.g); } return; }
         if (!v.g.parent) mundo.add(v.g);
+        const dv = Math.hypot(c.x - cam.position.x, c.y - cam.position.y, c.z - cam.position.z); if (dv > (CARROS[c.tipo].vuela ? 700 : 280) && p?.carro !== i && J.fijando?.i !== i) { v.g.visible = false; return; }     // los lejanos no se dibujan
+        if (v.detalle) v.detalle.visible = dv < 75 || p?.carro === i;
         const oculto = J.cabina && p?.vivo && p.carro === i && (CARROS[c.tipo].vuela || CARROS[c.tipo].cerrado); v.g.visible = !oculto;
         const vf = c.vel || 0; v.g.position.set(c.x, c.y, c.z); v.g.rotation.order = "YXZ"; v.g.rotation.y = c.yaw;
         { const piso = alt(W, c.x, c.z), posa = c.y - piso < .5, s = Math.sin(c.yaw), k = Math.cos(c.yaw), cab = posa ? -Math.atan((alt(W, c.x + s * 1.4, c.z + k * 1.4) - alt(W, c.x - s * 1.4, c.z - k * 1.4)) / 2.8) : 0, lad = posa && !CARROS[c.tipo].moto ? Math.atan((alt(W, c.x + k, c.z - s) - alt(W, c.x - k, c.z + s)) / 2) : 0; v.g.rotation.x += (cab - v.g.rotation.x) * Math.min(1, dt * 10); v.g.rotation.z += (lad - v.g.rotation.z) * Math.min(1, dt * 10); } v.rodado += vf * dt / .44; v.gira += ((c.giro || 0) * .45 - v.gira) * Math.min(1, dt * 9);
         v.ruedas.forEach((q, k) => { q.rotation.x = v.rodado; if (k < 2 && !v.moto) q.parent.rotation.y = v.gira; });
         if (v.anima) v.anima(dt, c, {manos: !!(J.cabina && p?.carro === i && p.asiento === 0), fumando: p?.vape < 1.2, reloj});
         if (v.moto) { v.banco = (v.banco || 0) + (-(c.giro || 0) * Math.min(1, Math.abs(vf) / 14) * .48 - (v.banco || 0)) * Math.min(1, dt * 7); c.banco = v.banco; } v.carroceria.rotation.z = v.moto ? v.banco : (c.giro || 0) * Math.min(1, Math.abs(vf) / 18) * .05; v.carroceria.position.y = Math.abs(vf) > 2 ? Math.sin(reloj * 31 + i) * .012 : 0;
+        if (W.baches && !CARROS[c.tipo].vuela && Math.abs(vf) > 3 && dv < 120) { const b = bacheEn(W, c.x, c.z, c.yaw, CARROS[c.tipo], Math.abs(vf) * dt * .6); if (b && v.bache !== b) v.salto = Math.min(1, Math.abs(vf) / 16); v.bache = b; }
+        if (v.salto > 0) { v.salto = Math.max(0, v.salto - dt * 3.5); const fase = (1 - v.salto) * Math.PI * 3; v.carroceria.position.y -= Math.sin(fase) * .07 * v.salto; if (!v.helices) v.carroceria.rotation.x = Math.sin(fase) * .03 * v.salto; }     // brinco en el bache
         if (v.helices) { const T9 = CARROS[c.tipo], pilotado = ocupantes(J, i).some(o => o.asiento === 0), subida = (c.y - (v.antesY ?? c.y)) / Math.max(dt, .001); v.antesY = c.y;
           v.rpm = (v.rpm || 0) + ((pilotado ? 30 : c.y > .3 ? 12 : 0) - (v.rpm || 0)) * Math.min(1, dt * 1.5); for (const h of v.helices) h.rotation[h.userData.eje] += dt * v.rpm;
           const pit = c.y - alt(W, c.x, c.z) < .05 && T9.vuela !== "avion" ? 0 : T9.vuela === "avion" ? Math.max(-.6, Math.min(.5, Math.atan2(subida, Math.max(14, Math.abs(c.vel || 0))))) : (c.vel || 0) / T9.turbo * .28;
@@ -2099,7 +2134,7 @@ async function graficos() {
         const yo = gente.get(foco.tk); if (yo) yo.g.visible = false;
       }
       else if (foco.carro >= 0 && W.carros[foco.carro] && !(foco === p && J.apuntando && p.asiento > 0 && !armaVehiculo(W.carros[foco.carro], p.asiento))) { const c = W.carros[foco.carro], T9 = CARROS[c.tipo], d = direccion(foco.yaw, Math.max(-1.2, Math.min(T9.vuela ? 1.1 : T9.torreta ? .9 : .25, foco.pitch))), k = camaraLibre(W, {x: c.x, y: c.y + (T9.vuela ? 1.8 : T9.torreta ? 2.4 : .9), z: c.z, yaw: foco.yaw}, d, 0, T9.camara || 7.4); fov = 72 + Math.min(16, Math.abs(c.vel || 0) * .3);
-        cam.position.set(k.base[0] - d[0] * k.dist, Math.max(alt(W, k.base[0] - d[0] * k.dist, k.base[2] - d[2] * k.dist) + .4, k.base[1] - d[1] * k.dist + .25), k.base[2] - d[2] * k.dist); cam.lookAt(cam.position.x + d[0], cam.position.y + d[1], cam.position.z + d[2]); const v = gente.get(foco.tk); if (v) v.g.visible = !T9.cerrado; }
+        cam.position.set(k.base[0] - d[0] * k.dist, Math.max(alt(W, k.base[0] - d[0] * k.dist, k.base[2] - d[2] * k.dist) + .4, k.base[1] - d[1] * k.dist + .25), k.base[2] - d[2] * k.dist); if (temblor > 0) cam.position.y += (Math.random() - .5) * temblor * .3; cam.lookAt(cam.position.x + d[0], cam.position.y + d[1], cam.position.z + d[2]); const v = gente.get(foco.tk); if (v) v.g.visible = !T9.cerrado; }
       else if (foco.aire === "bus") { const y = foco.yaw, pt = Math.min(.3, foco.pitch); cam.position.set(foco.x - Math.sin(y) * 24 * Math.cos(pt), BUS + 11 - Math.sin(pt) * 24, foco.z - Math.cos(y) * 24 * Math.cos(pt)); cam.lookAt(foco.x, BUS + 2, foco.z); }
       else {
         const apunta = foco === p && J.apuntando && !J.obra && !p.aire, zoom = apunta && ARMAS[p.arma]?.zoom ? ZOOMS[J.zoomN] : 0;
@@ -2128,6 +2163,7 @@ async function graficos() {
       if (lienzo.style.filter !== filtro) lienzo.style.filter = filtro;
       if (Math.abs(cam.fov - fov) > .05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 14); cam.updateProjectionMatrix(); }
       const fx = foco ? foco.x : 0, fz = foco ? foco.z : 0; sol.position.set(fx + 40, 90, fz + 28); sol.target.position.set(fx, 0, fz);
+      cam.updateMatrixWorld(); vProps.actualizar?.(cam);
       arte.actualizar(dt, cam, W, graficosAltos && !W.tac);
       r.render(escena, cam);
       api.dibujos = r.info.render.calls;
@@ -2494,6 +2530,16 @@ if (prueba) {
     ok("caben 8", CARROS.coaster.plazas === 8 && ASIENTOS_COASTER.length === 8); bajar(X); ok("al bajar queda fuera de la coaster", p.carro === -1 && !chocaCarro(W, p.x, p.y, p.z, 0).includes(c));
     X.gente.delete("c2"); const d = W.carros.find(o => o.tipo === "deportivo"); Object.assign(d, {quitado: false, x: 60, y: 0, z: 8, yaw: Math.PI / 2}); Object.assign(p, {x: 60, y: 0, z: 10}); X.prefCabina = false; usar(X); ok("en los demas carros se entra por fuera y P mete la camara", p.carro === d.i && !X.cabina && cabinar(X) && X.cabina && X.prefCabina);
     try { const antes = audio; audio = audio || new AudioContext(); bajar(X); Object.assign(p, {carro: c.i, asiento: 0}); radio.sig = 0; const J0 = {u: J.unido, g: J.gente.get(J.tk)}; for (let i = 0; i < 32; i++) { radio.bus ||= audio.createGain(); compas(audio.currentTime + i * .1, i); } ["l", "l", "o", "o"].forEach(radioTecla); ok("la radio genera el reggaeton y cambia de tema", TEMAS.length === 3 && radio.on && sonando() === TEMAS[radio.tema].n); audio = antes; radio.bus = radio.ruido = null; } catch (e) { ok("la radio genera el reggaeton " + e.message, false); } }
+  { let golpes = 0; const X = crearJuego("c3", () => {}, a => { if (a.t === "bache") golpes++; }); unirse(X, "c", 1); iniciar(X); X.partida.semilla = 4; X.clave = -1; preparar(X); const W = X.W, p = yoDe(X); Object.assign(p, {aire: "", vivo: true, suelo: true, vida: 100});
+    const encima = [...W.props.values()].filter(q => enCalle(q.x, q.z, .3)).length + W.carros.filter(c => !c.base && enCalle(c.x, c.z, .3)).length + [...W.items.values()].filter(it => it.y < .5 && enCalle(it.x, it.z) && !W.casas.some(c => it.x > c.x0 && it.x < c.x1 && it.z > c.z0 && it.z < c.z1)).length;
+    ok("las " + CALLES.length + " calles quedan libres (" + encima + " cosas encima)", encima === 0 && CALLES.length >= 9 && W.carros.length > 30);
+    ok("hay baches en las calles (" + W.baches.length + ")", W.baches.length > 60 && W.baches.every(b => enCalle(b.x, b.z)));
+    const b = W.baches.find(q => Math.abs(q.z) < 3 && q.x > 30 && q.x < 280), d = W.carros.find(c => c.tipo === "deportivo"); for (const c of W.carros) if (c !== d) c.quitado = true;
+    Object.assign(d, {x: b.x - 30, y: 0, z: b.z + .81, yaw: Math.PI / 2, vx: 0, vz: 0, quitado: false}); W.items.clear(); Object.assign(p, {x: d.x, y: 0, z: d.z + 2}); usar(X); let vmax = 0, despues = 0;
+    for (let k = 0; k < 120 && d.x < b.x + 6; k++) { X.partida.t = 20; paso(X, {x: 0, z: 1}, 1 / 30); if (d.x < b.x - 2) vmax = Math.hypot(d.vx, d.vz); else if (!despues && d.x > b.x + 1.5) despues = Math.hypot(d.vx, d.vz); }
+    ok("el bache sacude y frena (" + golpes + " golpe, " + vmax.toFixed(1) + " -> " + despues.toFixed(1) + " m/s)", p.carro === d.i && golpes >= 1 && despues > 0 && despues < vmax);
+    const rr = dado(9); let iguales = 0; for (let k = 0; k < 80; k++) { const o = [rr() * 400 - 200, .5 + rr() * 30, rr() * 400 - 200], an = rr() * 6.28, e = (rr() - .6) * .5, dir = [Math.cos(e) * Math.sin(an), Math.sin(e), Math.cos(e) * Math.cos(an)], m = rayoMundo(W, o, dir, 300); let mejor = 300; for (const c of W.cajas) { if (c.quitada) continue; const q = rayoCaja(o, dir, c, mejor); if (q !== null && q < mejor) mejor = q; } if (m.caja ? Math.abs(m.dist - mejor) < 1e-6 : mejor >= m.dist - 1e-6) iguales++; }
+    ok("los disparos largos chocan igual que antes (" + iguales + "/80)", iguales === 80); }
   document.title = "PRUEBA " + res.join(" | ");
 }
 try { vista = await graficos(); }
@@ -2568,6 +2614,10 @@ if (prueba) {
     if (ver === "coasters") { const l = J.W.carros.filter(c => c.tipo === "coaster"); for (let i = 0; i < 2; i++) Object.assign(l[i], {x: i ? 5.4 : -.6, y: 0, z: -40 - i * 1.5, yaw: i ? -.5 : .55}); Object.assign(yoDe(J), {x: 14, z: -6}); rival.x = 500; for (let i = 0; i < 3; i++) vista?.dibujar(.02); vista?.retrato(1.6, 2.7, -27.5, 2.2, 1.7, -40.5); }
     if (ver === "costado") { const c = J.W.carros.find(c => c.tipo === "coaster"); Object.assign(c, {x: 1.3, y: 0, z: -40, yaw: .12}); Object.assign(yoDe(J), {x: 14, z: -6}); rival.x = 500; for (let i = 0; i < 3; i++) vista?.dibujar(.02); vista?.retrato(10.5, 2.9, -34.5, 1.3, 1.6, -40.2); }
     if (ver === "cabina") { const c = J.W.carros.find(c => c.tipo === "coaster"); Object.assign(c, {x: 1.3, y: 0, z: -60, yaw: 0, vel: 12, marcha: 3, cambio: 3}); Object.assign(yoDe(J), {carro: c.i, asiento: 0, aire: "", yaw: -.12, pitch: -.3, conCig: true, vape: 9}); sentar(yoDe(J), c); J.cabina = true; rival.x = 500; for (let i = 0; i < 25; i++) { c.cambio = 3; vista?.dibujar(.05); } pantallas(); }
+    if (ver === "calle") { const b = J.W.baches.find(q => Math.abs(q.z) < 3 && q.x > 40 && q.x < 120) || J.W.baches[0]; Object.assign(yoDe(J), {x: b.x - 30, z: b.z + 1}); rival.x = 500; for (let i = 0; i < 4; i++) vista?.dibujar(.02); vista?.retrato(b.x - 7, 1.5, b.z + 1.8, b.x + 6, .2, b.z - .4); }
+    if (ver === "gente") { Object.assign(rival, {x: 3.5, y: 0, z: -40, yaw: Math.PI * .82, arma: "fusil", rz: 3}); Object.assign(yoDe(J), {x: 3, z: -22}); for (let i = 0; i < 4; i++) vista?.dibujar(.02); vista?.retrato(4.6, 1.5, -37.9, 3.4, 1.2, -40); }
+    if (ver === "cara") { Object.assign(rival, {x: 3.5, y: 0, z: -40, yaw: Math.PI * .9, arma: "pistola", rz: 2}); Object.assign(yoDe(J), {x: 3, z: -22}); for (let i = 0; i < 4; i++) vista?.dibujar(.02); vista?.retrato(3.75, 1.7, -40.75, 3.5, 1.66, -40); }
+    if (ver === "armas") { const l = ["pistola", "subfusil", "fusil", "escopeta", "franco", "cohetes", "rpg", "granada", "pico", "cuchillo"]; Object.assign(yoDe(J), {x: 11, z: -12}); rival.x = 500; J.W.items.clear(); l.forEach((t, i) => J.W.items.set("v" + i, {id: "v" + i, k: "arma", t, r: i % 5, n: 1, x: 8 + (i % 5) * 1.7, y: 0, z: -30 - Math.floor(i / 5) * 2.4})); for (let i = 0; i < 3; i++) vista?.dibujar(.02); vista?.retrato(11.4, 2.4, -24.8, 11.4, .5, -31.6); }
     if (ver === "caida") { Object.assign(yoDe(J), {x: -80, y: 30, z: -20, yaw: Math.PI, pitch: -.3, paraca: true}); Object.assign(rival, {x: -83, y: 31, z: -28, yaw: .8, libre: true, arma: "fusil"}); for (let i = 0; i < 12; i++) vista?.dibujar(.05); pantallas(); }
     if (ver === "desliza") { Object.assign(yoDe(J), {x: -72, y: 0, z: -34, yaw: Math.PI, pitch: -.14}); Object.assign(rival, {x: -69.8, z: -40, yaw: -1.9, arma: "fusil", agachado: true, desliza: 1}); Object.assign(yoDe(J), {agachado: true, desliza: 1}); J.obra = false; for (let i = 0; i < 12; i++) vista?.dibujar(.03); pantallas(); }
     if (ver === "bosque") { const au = J.W.carros[0]; Object.assign(yoDe(J), {x: au.x + 5, y: 0, z: au.z + 5, yaw: Math.atan2(-5, -5)}); Object.assign(rival, {x: au.x + 2.2, z: au.z + 4, yaw: .5, arma: "fusil"}); }
