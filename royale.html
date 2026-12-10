@@ -364,6 +364,81 @@ function tormenta(semilla, t) {                                 // zona segura e
   }
   return {...c, sig: c, dano: 12, queda: 0, cerrando: false};
 }
+// ---------------------------------------------------------------- tornado: llega a los 2 minutos de empezar; se calcula igual en todas las pantallas
+const TORNADO = {espera: 120, dura: 100, nucleo: 10, alcance: 30, alto: 140};
+function tornado(J, t = J.partida.t) {
+  const P = J.partida; if (P.fase !== "juego" || (prueba && !J.tornadoPrueba)) return null;
+  const u = t - TORNADO.espera; if (u >= TORNADO.dura) return null; if (u < 0) return {falta: -u};
+  const r = dado(P.semilla + 77), f = [r(), r(), r(), r()].map(q => q * 6.283), lim = (J.W.lim || MEDIO - 1) - 6, e = Math.max(.45, Math.min(1, lim / 160));
+  const c = conTormenta(P.modo) ? tormenta(P.semilla, t) : {x: 0, z: 0, r: lim}, A = Math.max(4, Math.min(c.r * .8, lim * .75));
+  const x = c.x + A * (.62 * Math.sin(u * .035 + f[0]) + .38 * Math.sin(u * .09 + f[1])), z = c.z + A * (.62 * Math.cos(u * .031 + f[2]) + .38 * Math.sin(u * .083 + f[3]));
+  return {x: Math.max(-lim, Math.min(lim, x)), z: Math.max(-lim, Math.min(lim, z)), u, falta: 0, k: Math.max(0, Math.min(1, u / 4, (TORNADO.dura - u) / 6)), R: TORNADO.nucleo * e, A: TORNADO.alcance * e, alto: TORNADO.alto * e};
+}
+const pasoTornado = tw => !tw ? -1 : !tw.falta ? 4 : tw.falta <= 10 ? 3 : tw.falta <= 30 ? 2 : tw.falta <= 60 ? 1 : 0;
+function avisosTornado(J) { const P = J.partida, tw = tornado(J), n = pasoTornado(tw); if (J.torVisto?.id !== P.id) J.torVisto = {id: P.id, n: -1}; if (n > J.torVisto.n) { J.torVisto.n = n; J.avisar({t: "tornado", n}); } }
+function girarEn(J, o, tw, dt) {                               // lo atrapado da vueltas alrededor del embudo mientras sube; al final sale disparado
+  const q = o.remolino; q.t += dt; q.a += (2.6 - q.t / q.dur) * dt;
+  const rad = q.r0 + (Math.max(1.5, tw.R * .4) - q.r0) * Math.min(1, q.t / 1.2), s = Math.min(1, q.t / (q.dur * .85)), L = (J.W.lim || MEDIO - 1) - 2;
+  o.x = Math.max(-L, Math.min(L, tw.x + Math.cos(q.a) * rad)); o.z = Math.max(-L, Math.min(L, tw.z + Math.sin(q.a) * rad)); o.y = Math.max(q.y0 + q.alto * s * s * (3 - 2 * s), alt(J.W, o.x, o.z) + .5);
+  if (q.t < q.dur) return null;
+  o.remolino = null; const w = 2.6 * rad + 8; return [-Math.sin(q.a) * w + Math.cos(q.a) * 9, 5, Math.cos(q.a) * w + Math.sin(q.a) * 9];
+}
+function soltarRemolino(p, v) { p.remolino = null; p.torLibre = 3; Object.assign(p, {libre: true, volando: false, paraca: false, suelo: false, vx: v[0], vy: v[1], vz: v[2]}); }
+function remolino(J, dt) {                                      // el jugador: atrapado, jalado hacia el embudo o a salvo bajo techo
+  const p = yoDe(J), tw = tornado(J);
+  if (p.remolino) {
+    if (!tw || tw.falta || p.carro >= 0) { soltarRemolino(p, [0, 0, 0]); return false; }
+    const v = girarEn(J, p, tw, dt); if (v) { soltarRemolino(p, v); J.avisar({t: "lanzado"}); } else p.vx = p.vy = p.vz = 0;
+    return true;
+  }
+  p.torLibre = Math.max(0, (p.torLibre || 0) - dt);
+  if (!tw || tw.falta || tw.k < .2 || p.carro >= 0 || p.aire === "bus" || p.torLibre > 0 || p.libre || p.paraca) return false;
+  const d = Math.hypot(p.x - tw.x, p.z - tw.z); if (d > tw.A || p.y - alt(J.W, p.x, p.z) > 3) return false;
+  if (rayoMundo(J.W, [p.x, p.y + 1.7, p.z], [0, 1, 0], 9).dist < 9) return false;          // bajo techo no te levanta
+  if (d < tw.R * tw.k) {
+    p.remolino = {t: 0, a: Math.atan2(p.z - tw.z, p.x - tw.x), r0: d, y0: p.y, alto: 12 + Math.random() * 10, dur: 3.5 + Math.random() * 2};
+    Object.assign(p, {aire: "", libre: false, paraca: false, volando: false, gancho: null, desliza: 0, agachado: false, suelo: false, vx: 0, vy: 0, vz: 0}); J.uso = J.recarga = 0; J.obra = false; J.avisar({t: "remolino"}); return true;
+  }
+  J.tiron = [tw, d]; return false;
+}
+function tiron(J, dt) {                                          // cerca del embudo el viento te arrastra hacia dentro
+  const p = yoDe(J), q = J.tiron; J.tiron = null; if (!q || !p.vivo || p.carro >= 0 || p.remolino) return;
+  const [tw, d] = q, f = Math.max(0, 1 - (d - tw.R) / (tw.A - tw.R)), v = (7.5 * f * f + f) * tw.k, ux = (tw.x - p.x) / (d || 1), uz = (tw.z - p.z) / (d || 1);
+  for (const [eje, dd] of [["x", (ux - uz * .6) * v * dt], ["z", (uz + ux * .6) * v * dt]]) { const antes = p[eje]; p[eje] += dd; if (choca(J.W, p.x, p.y, p.z, 1.8).length) p[eje] = antes; }
+}
+function caerCarro(J, c, dt, mio) {                             // lo que solto el tornado cae y se estrella
+  const L = MEDIO - 4, W = J.W; c.vy = (c.vy || 0) - 24 * dt; c.yaw += (c.vgiro || 0) * dt; c.giroT = (c.giroT || 0) + dt * 2.5;
+  for (const eje of ["x", "z"]) { const antes = c[eje]; c[eje] = Math.max(-L, Math.min(L, c[eje] + (c["v" + eje] || 0) * dt)); const l = chocaCarro(W, c.x, c.y, c.z, c.yaw, c.tipo); if (l.length && Math.max(...l.map(q => q.y1)) - c.y > 1.2) { c[eje] = antes; c["v" + eje] = -(c["v" + eje] || 0) * .3; } }
+  c.y += c.vy * dt; const l = chocaCarro(W, c.x, c.y, c.z, c.yaw, c.tipo), g = alt(W, c.x, c.z); let piso = c.y <= g ? g : null;
+  if (l.length && c.vy <= 0) piso = Math.max(piso ?? -1e9, Math.max(...l.map(q => q.y1)) + .001);
+  if (piso === null) return;
+  const golpe = -c.vy; Object.assign(c, {y: piso, vy: 0, vx: 0, vz: 0, vel: 0, cae: false, giroT: 0, vgiro: 0, aire: 0, enSuelo: true});
+  if (golpe > 6) J.avisar({t: "golpeTor", x: c.x, z: c.z, vel: golpe});
+  if (golpe > 13) { const d = Math.round((golpe - 13) * 10); if (mio) J.enviar({e: {t: "carro", i: c.i, d, ...sello(J)}}); danarCarro(J, c.i, d); }
+}
+function tornadoMundo(J, dt) {                                   // vehiculos (menos tanques) y arboles
+  const tw = tornado(J), p = yoDe(J), W = J.W, activo = tw && !tw.falta && tw.k > .2;
+  for (const c of W.carros || []) {
+    if (c.quitado || CARROS[c.tipo].tanque || !c.remolino && !c.cae && !c.torLibre && !(activo && Math.hypot(c.x - tw.x, c.z - tw.z) < tw.R * tw.k + 1.5)) continue;
+    const piloto = ocupantes(J, c.i).find(o => o.asiento === 0), mio = piloto?.tk === J.tk; if (piloto ? !mio : c.meta) continue;
+    const T = CARROS[c.tipo];
+    if (c.remolino) {
+      const v = tw && !tw.falta ? girarEn(J, c, tw, dt) : (c.remolino = null, [0, 0, 0]); c.giroT = (c.giroT || 0) + dt * 3.2; c.yaw += dt * 2.4; c.vel = 0;
+      if (v) { c.vx = v[0]; c.vy = v[1]; c.vz = v[2]; c.vgiro = 1.5; c.torLibre = 3; if (T.vuela && mio) { c.vy = 0; c.aire = 0; c.giroT = 0; } else c.cae = true; }
+    } else if (c.cae) caerCarro(J, c, dt, mio);
+    else if ((c.torLibre = Math.max(0, (c.torLibre || 0) - dt)) <= 0 && c.y - alt(W, c.x, c.z) < (T.vuela ? tw.alto * .45 : 3)) { const r = dado(J.partida.semilla * 7 + c.i * 13 + Math.floor(tw.u * 3)); c.remolino = {t: 0, a: Math.atan2(c.z - tw.z, c.x - tw.x), r0: Math.hypot(c.x - tw.x, c.z - tw.z), y0: c.y, alto: 10 + r() * 14, dur: 3.5 + r() * 2.5}; c.vel = c.aire = 0; if (mio) J.avisar({t: "remolino"}); }
+    if (mio && p && (c.remolino || c.cae)) p.cd = [c.x, c.y, c.z, c.yaw, c.vx || 0, c.vz || 0].map(n => Math.round(n * 100) / 100);
+  }
+  if (!activo) return;
+  J.tTor = (J.tTor || 0) + dt; if (J.tTor < .12) return; J.tTor = 0;
+  const R = tw.R * tw.k + 1;
+  for (const b of cerca(W, tw.x - R, tw.z - R, tw.x + R, tw.z + R)) { const pr = b.prop && W.props.get(b.prop); if (pr && pr.t === "arbol" && Math.hypot(pr.x - tw.x, pr.z - tw.z) < R) { quitarCaja(W, pr.caja); W.props.delete(pr.id); J.avisar({t: "arranca", id: pr.id}); } }
+}
+function textoTornado(J, p) {
+  const tw = tornado(J); if (!tw) return "";
+  if (tw.falta) return `<br><span style="color:#ffd27a">🌪️ Tornado en ${reloj(tw.falta)}</span>`;
+  return `<br><span style="color:#ff9a5a">🌪️ ¡TORNADO!${p ? " a " + Math.round(Math.hypot(p.x - tw.x, p.z - tw.z)) + " m" : ""} · se va en ${reloj(TORNADO.dura - tw.u)}</span>`;
+}
 function ruta(semilla) { const r = dado(semilla + 3), a = r() * 6.283; return {x0: -Math.cos(a) * 290, z0: -Math.sin(a) * 290, x1: Math.cos(a) * 290, z1: Math.sin(a) * 290, a: Math.atan2(Math.cos(a), Math.sin(a))}; }
 
 // ---------------------------------------------------------------- arena del 1 vs 1
@@ -403,7 +478,7 @@ function aparecer(J) {                                          // cada ronda de
   J.mats = {madera: 300, piedra: 200, metal: 100}; J.mun = {ligera: 400, media: 400, cartuchos: 80, pesada: 40, cohete: 0};
   J.sel = -1; J.recarga = J.uso = 0; J.obra = false; J.pieza = "pared"; J.material = "madera"; seleccionar(J, 0);
 }
-function limpiarControles(J) { Object.assign(J, {apuntando: false, baile: false, obra: false, pieza: "pared", material: "madera", cadencia: 0, recarga: 0, uso: 0, ardor: 0, renueva: 0, mareo: 0}); J.nitro = 100; J.atropellos = {}; const p = yoDe(J); if (p) Object.assign(p, {agachado: false, suelo: false, yaw: 0, pitch: 0, golpe: 9, vape: 99, carro: -1, asiento: 0, desliza: 0, libre: false, paraca: false, volando: false, golpazo: "", gancho: null, cd: null}); }
+function limpiarControles(J) { Object.assign(J, {apuntando: false, baile: false, obra: false, pieza: "pared", material: "madera", cadencia: 0, recarga: 0, uso: 0, ardor: 0, renueva: 0, mareo: 0}); J.nitro = 100; J.atropellos = {}; const p = yoDe(J); if (p) Object.assign(p, {agachado: false, suelo: false, yaw: 0, pitch: 0, golpe: 9, vape: 99, carro: -1, asiento: 0, desliza: 0, libre: false, paraca: false, volando: false, golpazo: "", gancho: null, cd: null, remolino: null}); J.tiron = null; }
 function cambiarSala(J, sala) {
   if (sala === J.sala) return;
   J.sala = sala; J.gente.clear(); J.partida = {fase: "sala", id: 0, t: 0, semilla: 1, lista: [], ganador: null, jefe: null}; J.clave = -1; J.proy = []; J.W = mapaDe(sala);
@@ -509,7 +584,7 @@ function soltar(J, it, x, y, z) { const {comprada, ...limpio} = it, o = {...limp
 function morir(J, de, arma) {
   const p = yoDe(J);
   if (p.carro >= 0) bajar(J);
-  p.libre = p.paraca = false; p.volando = false; p.gancho = null; p.vida = 0; p.vivo = false; J.uso = J.recarga = J.mareo = 0; J.obra = false; J.matador = de;
+  p.libre = p.paraca = false; p.volando = false; p.gancho = null; p.remolino = null; p.vida = 0; p.vivo = false; J.uso = J.recarga = J.mareo = 0; J.obra = false; J.matador = de;
   const duelo = J.partida.modo === "duelo";
   if (duelo) { J.renueva = ESPERA; J.murio = J.ronda; }
   if (esTac(J)) { J.ult++; J.canal = null; J.ciego = 0; }
@@ -803,7 +878,7 @@ function saltar(J) {
 const choca = (W, x, y, z, h) => { const l = []; for (const c of cerca(W, x - .4, z - .4, x + .4, z + .4)) if (x + .38 > c.x0 && x - .38 < c.x1 && z + .38 > c.z0 && z - .38 < c.z1 && y + h > c.y0 && y < c.y1 - .001) l.push(c); return l; };
 function mover(J, m, dt) {                                      // m: {x lateral, z adelante, correr, freno}
   const p = yoDe(J);
-  if (p.carro >= 0) { const c = J.W.carros[p.carro]; if (!c || c.quitado) { p.carro = -1; return; } if (p.asiento === 0) { const n = Math.max(1, Math.ceil(Math.hypot(c.vx, c.vz, c.vy) * dt / .4)), guiar = CARROS[c.tipo].vuela ? volar : conducir; for (let i = 0; i < n && p.carro >= 0 && !c.quitado; i++) guiar(J, c, m, dt / n); } if (p.carro >= 0) sentar(p, c); return; }
+  if (p.carro >= 0) { const c = J.W.carros[p.carro]; if (!c || c.quitado) { p.carro = -1; return; } if (p.asiento === 0 && !c.remolino && !c.cae) { const n = Math.max(1, Math.ceil(Math.hypot(c.vx, c.vz, c.vy) * dt / .4)), guiar = CARROS[c.tipo].vuela ? volar : conducir; for (let i = 0; i < n && p.carro >= 0 && !c.quitado; i++) guiar(J, c, m, dt / n); } if (p.carro >= 0) sentar(p, c); return; }
   if (p.aire) return andar(J, m, dt);
   const n = Math.max(1, Math.ceil(Math.hypot(p.vx, p.vy, p.vz) * dt / .35));          // a mucha velocidad, en pasos cortos para no atravesar paredes
   for (let i = 0; i < n && p.vivo; i++) andar(J, m, dt / n);
@@ -1035,7 +1110,7 @@ function aeronaves(J, dt) {                                     // las que queda
     const T = CARROS[c.tipo]; if (!c.base) continue;
     if (c.quitado) { c.tm = (c.tm || 0) + dt; if (c.tm > 40 && !ocupantes(J, c.i).length) Object.assign(c, {x: c.base[0], y: 0, z: c.base[1], yaw: c.base[2], vx: 0, vy: 0, vz: 0, vel: 0, aire: 0, pit: 0, rol: 0, hp: T.hp, quitado: false, tm: 0, meta: null}); continue; }
     c.beng ??= BENGALAS.max; c.humo = Math.max(0, (c.humo || 0) - dt); if (c.beng < BENGALAS.max) { c.recarga = (c.recarga || 0) + dt; if (c.recarga >= BENGALAS.recarga) { c.beng++; c.recarga = 0; } }
-    if (!T.vuela || c.meta || ocupantes(J, c.i).some(o => o.asiento === 0)) continue;
+    if (!T.vuela || c.meta || c.remolino || c.cae || ocupantes(J, c.i).some(o => o.asiento === 0)) continue;
     c.aire = 0; c.vel = 0; c.pit = (c.pit || 0) * Math.exp(-dt * 2); c.rol = (c.rol || 0) * Math.exp(-dt * 2);
     const f = Math.exp(-.8 * dt); c.vx *= f; c.vz *= f;
     for (const eje of ["x", "z"]) { const antes = c[eje]; c[eje] = Math.max(4 - MEDIO, Math.min(MEDIO - 4, c[eje] + c["v" + eje] * dt)); if (chocaCarro(J.W, c.x, c.y, c.z, c.yaw, c.tipo).length) { c[eje] = antes; c["v" + eje] = 0; } }
@@ -1085,9 +1160,10 @@ function paso(J, m, dt) {
   for (const o of J.gente.values()) if (o.tk !== J.tk && o.carro >= 0 && J.W.carros?.[o.carro]) sentar(o, J.W.carros[o.carro]);
   if (p?.carro >= 0 && J.W.carros?.[p.carro]) { const c = J.W.carros[p.carro]; if (J.cabina && p.asiento > 0 && J.yawCoche !== undefined) p.yaw += Math.atan2(Math.sin(c.yaw - J.yawCoche), Math.cos(c.yaw - J.yawCoche)); J.yawCoche = c.yaw; }     // dentro, el pasajero gira con el vehiculo
   if (J.partida.fase === "sala") return;
+  tornadoMundo(J, dt); avisosTornado(J);
   if (J.bombas?.length) J.bombas = J.bombas.filter(b => { b.t += dt; if (b.t < NUKE.cuenta) return true; detonar(J, b); return false; });
   if (p && enPartida(J) && p.vivo) {
-    mover(J, J.canal ? {x: 0, z: 0} : m, dt);
+    if (!remolino(J, dt)) { mover(J, J.canal ? {x: 0, z: 0} : m, dt); tiron(J, dt); }
     if (J.partida.fase === "juego" && conTormenta(J.partida.modo) && p.aire !== "bus") { const s = tormenta(J.partida.semilla, J.partida.t); if (Math.hypot(p.x - s.x, p.z - s.z) > s.r) { J.ardor = (J.ardor || 0) + dt; if (J.ardor >= 1) { J.ardor = 0; recibirDano(J, s.dano, null, "tormenta", true); } } }
     medallas(J, dt);
     if (!p.aire && !esTac(J)) for (const it of [...J.W.items.values()]) if (it.k === "mun" && Math.hypot(it.x - p.x, it.y - p.y, it.z - p.z) < 1.5) tomar(J, it.id);
@@ -1417,6 +1493,12 @@ let miNombre = "Tú";
 function despertar() { try { audio = audio || new AudioContext(); audio.resume(); } catch {} }
 function tono(f0, f1, d, v = .15, tipo = "square", espera = 0) { if (!audio) return; const t = audio.currentTime + espera, o = audio.createOscillator(), g = audio.createGain(); o.type = tipo; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + d); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + d); }
 function ruido(frec, dur, vol) { if (!audio || vol < .01) return; const n = Math.floor(audio.sampleRate * dur), b = audio.createBuffer(1, n, audio.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3); const s = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain(); s.buffer = b; f.type = "lowpass"; f.frequency.value = frec; g.gain.value = vol; s.connect(f); f.connect(g); g.connect(audio.destination); s.start(); }
+let viento = null;
+function sonarViento(v) {                                      // rugido continuo del tornado (ruido marron en bucle)
+  if (!audio) return; if (!viento) { if (v < .01) return; const n = audio.sampleRate * 3, b = audio.createBuffer(1, n, audio.sampleRate), d = b.getChannelData(0); let u = 0; for (let i = 0; i < n; i++) { u = (u + .025 * (Math.random() * 2 - 1)) / 1.025; d[i] = u * 4; }
+    const s = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain(); s.buffer = b; s.loop = true; f.type = "lowpass"; f.frequency.value = 400; g.gain.value = 0; s.connect(f); f.connect(g); g.connect(audio.destination); s.start(); viento = {g, f}; }
+  viento.g.gain.setTargetAtTime(v * .9, audio.currentTime, .4); viento.f.frequency.setTargetAtTime(280 + v * 750, audio.currentTime, .4);
+}
 const volumen = (x, z) => { const p = yoDe(J); return p ? Math.max(0, 1 - Math.hypot(x - p.x, z - p.z) / 120) : .5; };
 const VISTAS = ["Su cámara", "Alrededor", "Desde arriba"], ojo = {tk: null, modo: 0, az: 0, alt: .35, dist: 6, yaw: 0, limpio: false};
 function objetivo() { const l = mirables(J); let o = l.find(o => o.tk === ojo.tk); if (!o) { o = l.find(o => o.tk === J.matador) || l[0] || null; ojo.tk = o?.tk || null; if (o) ojo.yaw = o.yaw; } return o; }
@@ -1468,6 +1550,11 @@ function radioTecla(k) {
 }
 const sonando = () => !radio.on ? "apagada" : radio.el ? radio.mias[radio.i].n.replace(/\.[^.]+$/, "").slice(0, 34) : TEMAS[radio.tema].n;
 function avisar(a) {
+  if (a.t === "tornado") { const txt = ["🌪️ ¡Alerta! En 2 minutos llegará un tornado", "🌪️ Tornado en 1 minuto", "🌪️ Tornado en 30 segundos", "🌪️ ¡Tornado en 10 segundos! Métete bajo techo", "🌪️ ¡TORNADO! Aléjate del embudo"][a.n]; grande = [txt, Date.now() + 3500]; noticias.unshift([txt, Date.now()]); noticias.length = Math.min(5, noticias.length); if (a.n === 4) avisar({t: "sirena"}); else { tono(620, 420, .5, .13, "sawtooth"); tono(620, 420, .5, .13, "sawtooth", .6); } return; }
+  if (a.t === "remolino") { grande = ["🌪️ ¡El tornado te levantó!", Date.now() + 2200]; ruido(300, 1.6, 1); vista?.sacudir?.(.6); return; }
+  if (a.t === "lanzado") { grande = [tieneParaca(J) ? "🪂 ¡ESPACIO para abrir el paracaídas!" : "⚠ ¡Caes sin paracaídas!", Date.now() + 2000]; return; }
+  if (a.t === "golpeTor") { ruido(600, .4, volumen(a.x, a.z) * Math.min(1.2, a.vel / 14)); return; }
+  if (a.t === "arranca") { vista?.arrancar?.(a.id); return; }
   if (a.t === "bache") { ruido(140, .16, .15 + .5 * a.f); tono(90, 38, .2, .05 + .2 * a.f, "sine"); vista?.sacudir?.(.12 + .3 * a.f); return; }
   if (a.t === "cambio") { ruido(900, .09, .5); tono(150, 70, .12, .12, "square"); return; }
   if (a.t === "rondatac") { panel = "tienda"; soltarControles(); document.exitPointerLock?.(); Object.assign(ojo, {tk: null, modo: 0, limpio: false}); htmlB = htmlM = ""; grande = [(a.cambio ? "CAMBIO DE LADO\n" : "") + (a.atk ? "ATACAS" : "DEFIENDES"), Date.now() + 2500]; tono(440, 880, .25, .12, "square"); return; }
@@ -1679,7 +1766,7 @@ function pantallas() {
     $("bvista").textContent = "🎥 " + VISTAS[ojo.modo] + " (V)"; $("blimpio").textContent = ojo.limpio ? "👁 Mostrar (H)" : "🙈 Vista limpia (H)";
     $("tormenta").hidden = true;
     $("arriba").innerHTML = enDuelo ? `⚔️ 1 VS 1 · ${P.lista.map(k => J.gente.get(k)).filter(Boolean).map(q => `${esc(q.nombre)} ${q.bajas}`).join(" — ")}` : `${porEquipo}👥 ${vivos} vivos<br>🌀 ${s.cerrando ? "La tormenta se cierra" : "Tormenta en"} ${reloj(s.queda)}`;
-    $("noticias").innerHTML = noticias.filter(n => Date.now() - n[1] < 5000).map(n => esc(n[0])).join("<br>");
+    $("arriba").innerHTML += textoTornado(J, null); $("noticias").innerHTML = noticias.filter(n => Date.now() - n[1] < 5000).map(n => esc(n[0])).join("<br>");
     $("grande").textContent = !ojo.limpio && Date.now() < grande[1] ? grande[0] : "";
     minimapa(s, visto || p); return;
   }
@@ -1687,6 +1774,7 @@ function pantallas() {
   $("arriba").innerHTML = enDuelo ? `⚔️ 1 VS 1 · a ${META}<br><span style="font-size:20px">Tú ${p.bajas} — ${rival?.bajas || 0} ${esc(rival?.nombre || "(práctica)")}</span>` : `${porEquipo}👥 ${vivos} vivos &nbsp; 💀 ${p.bajas}<br>🌀 ${s.cerrando ? "La tormenta se cierra" : "Tormenta en"} ${reloj(s.queda)}<br>${Math.hypot(p.x - s.x, p.z - s.z) > s.r ? '<span style="color:#e6a0ff">⚠ ¡Estás en la tormenta!</span>' : ""}`;
   const otros = p.vivo ? radar(J).filter(q => !q.amigo) : [];
   if (otros.length) $("arriba").innerHTML += `<br><span style="color:#ff8a8a">📡 Más cercano: ${esc(otros[0].o.nombre)} a ${Math.round(otros[0].d)} m</span>`;
+  $("arriba").innerHTML += textoTornado(J, p);
   $("noticias").innerHTML = noticias.filter(n => Date.now() - n[1] < 6000).map(n => esc(n[0])).join("<br>");
   $("tormenta").hidden = !(p.aire !== "bus" && Math.hypot(p.x - s.x, p.z - s.z) > s.r);
   $("vida").innerHTML = `<div class="barra"><i style="width:${p.escudo}%;background:#3aa8ff"></i><b>🛡️ ${Math.ceil(p.escudo)}</b></div><div class="barra"><i style="width:${Math.max(0, p.vida)}%;background:#3ecb52"></i><b>❤️ ${Math.max(0, Math.ceil(p.vida))}</b></div>`;
@@ -1724,6 +1812,7 @@ function minimapa(s, centro) {
   if (!arena) { for (const a of J.W.aeropuertos || []) { g.fillStyle = "#5a5f68cc"; g.fillRect(X(a.x - a.w / 2), X(a.z - a.d / 2), a.w * k, a.d * k); g.font = "30px system-ui"; g.fillStyle = "#fff"; g.fillText(a.t === "avion" ? "✈️" : a.t === "helicoptero" ? "🚁" : a.t === "base" ? "🪖" : "🛸", X(a.x), X(a.z) + 11); } }
   if (!arena && conMedallas(J)) { g.textAlign = "center"; g.font = "28px system-ui"; for (const c of J.W.camiones || []) { g.fillStyle = "#1fae5acc"; g.fillRect(X(c.x) - 15, X(c.z) - 15, 30, 30); g.fillStyle = "#fff"; g.fillText("🚑", X(c.x), X(c.z) + 10); } for (const it of J.W.items.values()) if (it.k === "medalla" && aliado(J, it.de)) g.fillText("🎖️", X(it.x), X(it.z) + 10); }
   for (const b of J.bombas || []) { g.beginPath(); g.arc(X(b.x), X(b.z), NUKE.radio * k, 0, 7); g.fillStyle = "#ff1a1055"; g.fill(); g.lineWidth = 4; g.strokeStyle = "#ff2a1a"; g.stroke(); g.fillStyle = "#fff"; g.font = "30px system-ui"; g.textAlign = "center"; g.fillText("☢️", X(b.x), X(b.z) + 10); }
+  { const tw = tornado(J); if (tw && !tw.falta) { g.beginPath(); g.arc(X(tw.x), X(tw.z), tw.A * k, 0, 7); g.fillStyle = "#c8b89055"; g.fill(); g.lineWidth = 3; g.strokeStyle = "#ffcf6a"; g.stroke(); g.font = "34px system-ui"; g.textAlign = "center"; g.fillStyle = "#fff"; g.fillText("🌪️", X(tw.x), X(tw.z) + 12); } }
   const ahora = performance.now(), giro = ahora / 450;           // barrido del radar y puntos rojos
   g.fillStyle = "#9dffb055"; g.beginPath(); g.moveTo(X(p.x), X(p.z)); g.arc(X(p.x), X(p.z), 150, giro, giro + .55); g.closePath(); g.fill();
   const tam = mapaGrande ? .7 : 1.6;
@@ -1841,7 +1930,7 @@ async function graficos() {
   const cubo = new T.BoxGeometry(1, 1, 1), esfera = new T.SphereGeometry(1, 28, 20), cono = new T.ConeGeometry(1, 1, 9), roca = new T.DodecahedronGeometry(1), cil = new T.CylinderGeometry(1, 1, 1, 14);
   const malla = (g, m, x, y, z, sx, sy, sz, padre = escena) => { const o = new T.Mesh(g, m); o.position.set(x, y, z); o.scale.set(sx, sy, sz); o.castShadow = o.receiveShadow = true; padre.add(o); return o; };
   const letrero = (txt, color = "#fff", ancho = 4) => { const c = document.createElement("canvas"); c.width = 512; c.height = 96; const g = c.getContext("2d"); g.font = "900 56px system-ui"; g.textAlign = "center"; g.lineWidth = 12; g.strokeStyle = "#000b"; g.strokeText(txt, 256, 68, 500); g.fillStyle = color; g.fillText(txt, 256, 68, 500); const s = new T.Sprite(new T.SpriteMaterial({map: new T.CanvasTexture(c), transparent: true, depthWrite: false})); s.scale.set(ancho, ancho * 96 / 512, 1); return s; };
-  let mundo = null, W = null, vZonas = new Map(), vBarreras = null, vBomba = null, vCarros = [], vCajas = new Map(), vProps = new Map(), vItems = new Map(), vCofres = new Map(), gente = new Map(), efectos = [], vProy = [], culatazo = 0, temblor = 0, reloj = 0, nave = null; const marcas = new Map(), humos = []; let moto = null, cuadro = null, cambioVisto = 0; const caidas = [], hongos = [];
+  let mundo = null, W = null, vZonas = new Map(), vBarreras = null, vBomba = null, vCarros = [], vCajas = new Map(), vProps = new Map(), vItems = new Map(), vCofres = new Map(), gente = new Map(), efectos = [], vProy = [], culatazo = 0, temblor = 0, reloj = 0, nave = null; const marcas = new Map(), humos = []; let moto = null, cuadro = null, cambioVisto = 0; const caidas = [], hongos = []; const vuelan = [], arrancados = new Set(), GRIS_TOR = new T.Color(0x767c82); let torna = null, nieblaBase = null;
   const tendido = (geo, x, z, sube) => { geo.rotateX(-Math.PI / 2); const q = geo.attributes.position; for (let i = 0; i < q.count; i++) q.setY(i, alt(J.W, x + q.getX(i), z + q.getZ(i)) + sube + (J.W.montes ? .12 : 0)); geo.computeBoundingSphere(); return geo; };   // un disco que sigue la forma del suelo
   function construirMundo() {
     if (mundo) escena.remove(mundo);
@@ -1908,6 +1997,58 @@ async function graficos() {
     for (let i = 0; i < 26; i++) { const r = i < 18 ? 22 : 10; pon(r, 62 + (i % 3) * 4 + (i < 18 ? 0 : 9), 12 + (i % 4) * 2, [0xd8601c, 0x9a4a28, 0xffa030, 0x6a4a40][i % 4], .88, "copa"); }
     const onda = new T.Mesh(new T.RingGeometry(.9, 1, 90), nuevo(0xfff4d8, .9)); onda.rotation.x = -Math.PI / 2; onda.position.y = 1.2; g.add(onda); return {g, bolas, onda, t: 0};
   }
+  function hacerTornado() {                                    // embudo de capas giratorias, polvo en la base, escombros y la nube de arriba
+    const H = 150, c = document.createElement("canvas"); c.width = c.height = 256; const x = c.getContext("2d"); x.fillStyle = "#9a9a9a"; x.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 520; i++) { const y0 = Math.random() * 256, x0 = Math.random() * 256, l = 30 + Math.random() * 170, osc = Math.random() < .55; x.strokeStyle = osc ? `rgba(40,36,32,${.08 + Math.random() * .25})` : `rgba(235,230,220,${.06 + Math.random() * .2})`; x.lineWidth = 1 + Math.random() * 7;
+      for (const dx of [-256, 0, 256]) for (const dy of [0, 256]) { x.beginPath(); x.moveTo(x0 + dx, y0 + dy); x.lineTo(x0 + dx + l, y0 + dy - l * .28); x.stroke(); } }
+    const tex = Object.assign(new T.CanvasTexture(c), {colorSpace: T.SRGBColorSpace, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping});
+    const perfil = []; for (let i = 0; i <= 16; i++) { const y = i / 16; perfil.push(new T.Vector2(2.6 + 56 * Math.pow(y, 2.7) + 1.2 * Math.sin(y * 9), y * H)); }
+    const g = new T.Group(), capas = [];
+    for (const [esc, op, col, rep, vel] of [[1.15, .22, 0xb4ada2, 3, .11], [.85, .32, 0x9b9387, 4, .17], [.55, .45, 0x857d71, 5, .26]]) {
+      const geo = new T.LatheGeometry(perfil.map(v => new T.Vector2(v.x * esc, v.y)), 40), pos = geo.attributes.position, al = new Float32Array(pos.count * 4);
+      for (let i = 0; i < pos.count; i++) { const y = pos.getY(i) / H; al.set([1, 1, 1, Math.min(1, .3 + y * 4) * Math.min(1, (1 - y) * 5 + .2) * (.75 + .25 * Math.sin(y * 23))], i * 4); }
+      geo.setAttribute("color", new T.BufferAttribute(al, 4));
+      const t = tex.clone(); t.needsUpdate = true; t.repeat.set(rep, 2.5);
+      const m = new T.Mesh(geo, new T.MeshLambertMaterial({color: col, map: t, vertexColors: true, transparent: true, opacity: op, depthWrite: false, side: T.DoubleSide})); m.renderOrder = 6; m.castShadow = false; g.add(m); capas.push({m, t, op, vel});
+    }
+    const bola = new T.IcosahedronGeometry(1, 1), polvo = new T.InstancedMesh(bola, new T.MeshLambertMaterial({color: 0xa89a84, transparent: true, opacity: .3, depthWrite: false}), 70); polvo.frustumCulled = false; polvo.renderOrder = 7; g.add(polvo);
+    const restos = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshLambertMaterial({color: 0x4c3d2e}), 140); restos.frustumCulled = false; g.add(restos);
+    const nubes = new T.Group(); for (let i = 0; i < 7; i++) { const m = new T.Mesh(bola, new T.MeshLambertMaterial({color: 0x5d626b, transparent: true, opacity: .7, depthWrite: false})), a = i / 7 * 6.28, r = i ? 34 : 0; m.position.set(Math.cos(a) * r, H + 4 + (i % 2) * 5, Math.sin(a) * r); m.scale.set(i ? 42 : 60, 11, i ? 42 : 60); nubes.add(m); } g.add(nubes);
+    const sem = Array.from({length: 140}, () => ({a: Math.random() * 6.28, r: Math.random(), h: Math.random(), s: Math.random(), w: Math.random()}));
+    escena.add(g); return {g, capas, polvo, restos, nubes, sem, o: new T.Object3D()};
+  }
+  function dibujarTornado(dt, p) {
+    const tw = tornado(J);
+    if (!tw || tw.falta || !tw.k) { if (torna) torna.g.visible = false; if (nieblaBase) escena.fog.color.copy(nieblaBase); sonarViento(0); return; }
+    torna ||= hacerTornado(); nieblaBase ||= escena.fog.color.clone();
+    const {g, capas, polvo, restos, nubes, sem, o} = torna, e = tw.R / TORNADO.nucleo, k = tw.k;
+    g.visible = true; g.position.set(tw.x, alt(W, tw.x, tw.z) - 1, tw.z); g.scale.set(e * (.35 + .65 * k), e * k, e * (.35 + .65 * k));
+    g.rotation.z = Math.sin(reloj * .37) * .07; g.rotation.x = Math.cos(reloj * .29) * .06;
+    capas.forEach((c, i) => { c.m.rotation.y += c.vel * 20 * dt; c.t.offset.x -= c.vel * dt; c.t.offset.y -= dt * (.12 + i * .05); c.m.material.opacity = c.op * k; });
+    for (let i = 0; i < 70; i++) { const q = sem[i], r = 4 + q.r * 20, a = q.a + reloj * (1.2 + 9 / r); o.position.set(Math.cos(a) * r, .5 + q.h * 7 + Math.sin(reloj + i) * 1, Math.sin(a) * r); o.rotation.set(0, 0, 0); o.scale.set(1.6 + q.s * 3, 1 + q.s * 1.6, 1.6 + q.s * 3); o.updateMatrix(); polvo.setMatrixAt(i, o.matrix); }
+    polvo.instanceMatrix.needsUpdate = true; polvo.material.opacity = .3 * k;
+    for (let i = 0; i < 140; i++) { const q = sem[i], h = ((q.h + reloj * (.05 + q.w * .07)) % 1) * 95, r = 3 + h * .22 + q.r * 6, a = q.a + reloj * (2.4 + q.w); o.position.set(Math.cos(a) * r, h + 1, Math.sin(a) * r); o.rotation.set(reloj * (2 + q.s * 4), q.a, reloj * 3 * q.w); const s = .25 + q.s * .9; o.scale.set(s, s * (.2 + q.w), s * 1.4); o.updateMatrix(); restos.setMatrixAt(i, o.matrix); }
+    restos.instanceMatrix.needsUpdate = true; nubes.rotation.y += dt * .15;
+    const d = p ? Math.hypot(p.x - tw.x, p.z - tw.z) : 999;
+    escena.fog.color.copy(nieblaBase).lerp(GRIS_TOR, .5 * k * Math.max(0, 1 - d / 500));
+    if (p && d < 90) temblor = Math.max(temblor, .22 * (1 - d / 90) * k);
+    sonarViento(k * Math.max(0, 1 - d / 320) ** 1.5);
+  }
+  function lanzarArbol(f) {                                     // el arbol arrancado vuela con el tornado y cae tumbado
+    const g = new T.Group(); for (const q of f.cerca) { const m = new T.Mesh(q.geo, q.m); m.castShadow = true; g.add(m); }
+    new T.Matrix4().fromArray(f.m).decompose(g.position, g.quaternion, g.scale); escena.add(g);
+    const tw = tornado(J); vuelan.push({g, t: 0, a: tw ? Math.atan2(f.z - tw.z, f.x - tw.x) : 0, r: tw ? Math.hypot(f.x - tw.x, f.z - tw.z) : 5, dur: 3 + Math.random() * 2.5, alto: 20 + Math.random() * 30, y0: f.y, giro: [Math.random() * 3, Math.random() * 3], suelto: false, v: [0, 0, 0], quieto: 0});
+    chispa(f.x, f.y + 1, f.z, 0x6b4a2a, 10, 6);
+  }
+  function arbolesVolando(dt) {
+    const tw = tornado(J);
+    for (let i = vuelan.length - 1; i >= 0; i--) { const q = vuelan[i], g = q.g; q.t += dt;
+      if (!q.suelto) { if (!tw || tw.falta || q.t > q.dur) { q.suelto = true; q.v = [-Math.sin(q.a) * 18 + Math.cos(q.a) * 8, 4, Math.cos(q.a) * 18 + Math.sin(q.a) * 8]; }
+        else { q.a += 2.2 * dt; q.r += (tw.R * .6 - q.r) * Math.min(1, dt * 1.5); const s = Math.min(1, q.t / q.dur); g.position.set(tw.x + Math.cos(q.a) * q.r, q.y0 + q.alto * s * s * (3 - 2 * s), tw.z + Math.sin(q.a) * q.r); g.rotation.x += q.giro[0] * dt; g.rotation.z += q.giro[1] * dt; continue; } }
+      if (q.quieto) { q.quieto += dt; if (q.quieto > 25) { g.position.y -= dt * .6; if (q.quieto > 30) { escena.remove(g); vuelan.splice(i, 1); } } continue; }
+      q.v[1] -= 22 * dt; g.position.x += q.v[0] * dt; g.position.y += q.v[1] * dt; g.position.z += q.v[2] * dt; g.rotation.x += q.giro[0] * dt; g.rotation.z += q.giro[1] * dt;
+      const piso = alt(W, g.position.x, g.position.z); if (g.position.y <= piso) { g.position.y = piso + .3; g.rotation.set(Math.PI / 2 * (q.giro[0] > 1.5 ? 1 : -1), g.rotation.y, 0); q.quieto = .001; chispa(g.position.x, piso + .5, g.position.z, 0x7a6a50, 14, 7); } }
+  }
   function nucleares(dt) {
     const l = J.bombas || [];
     while (caidas.length < l.length) { const g = bombaNuclear(); escena.add(g); caidas.push(g); }
@@ -1970,9 +2111,10 @@ async function graficos() {
   let calidad = null, lentos = 0;
   function ajustarCalidad(alta) { calidad = alta; r.setPixelRatio(alta ? Math.min(1.6, devicePixelRatio) : Math.min(1, devicePixelRatio) * .85); r.setSize(lienzo.clientWidth, lienzo.clientHeight, false); sol.castShadow = alta; }
   const api = {
-    reiniciar() { W = null; for (const o of gente.values()) escena.remove(o.g); gente.clear(); },
+    reiniciar() { W = null; for (const q of vuelan) escena.remove(q.g); vuelan.length = 0; arrancados.clear(); for (const o of gente.values()) escena.remove(o.g); gente.clear(); },
     retroceso() { culatazo = 1; },
     sacudir(k) { temblor = Math.max(temblor, k); },
+    arrancar(id) { arrancados.add(id); },
     estallar(x, z) { const h = hongo(x, z); escena.add(h.g); hongos.push(h); },
     retrato(x, y, z, a, b, c) { cam.position.set(x, y, z); cam.lookAt(a, b, c); cam.fov = 40; cam.updateProjectionMatrix(); sol.position.set(a + 20, 60, c + 25); sol.target.position.set(a, 0, c); cam.updateMatrixWorld(); vProps.actualizar?.(cam); r.render(escena, cam); api.fijo = true; },
     distancia() { cam.getWorldDirection(dirCam); const o = [cam.position.x, cam.position.y, cam.position.z], d = [dirCam.x, dirCam.y, dirCam.z], m = rayoMundo(J.W, o, d, 500), g = rayoGente(J, o, d, m.dist); return g.quien ? g.dist : m.dist; },
@@ -1985,7 +2127,7 @@ async function graficos() {
       const w = lienzo.clientWidth, h = lienzo.clientHeight; if (lienzo.width !== Math.floor(w * r.getPixelRatio()) || lienzo.height !== Math.floor(h * r.getPixelRatio())) { r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
       if (W !== J.W || (J.W.cambio || 0) !== cambioVisto) { cambioVisto = J.W.cambio || 0; construirMundo(); }
       const P = J.partida, activa = P.fase !== "sala", p = yoDe(J);
-      if (vProps.ids && vProps.total !== W.props.size) for (const id of vProps.ids()) if (!W.props.has(id)) { const g = vProps.quitar(id); if (g) chispa(g.x, (g.y || 0) + 1.5, g.z, 0x8a6a3a, 14, 8); }
+      if (vProps.ids && vProps.total !== W.props.size) for (const id of vProps.ids()) if (!W.props.has(id)) { const g = vProps.quitar(id); if (g) { if (arrancados.delete(id) && g.cerca) lanzarArbol(g); else chispa(g.x, (g.y || 0) + 1.5, g.z, 0x8a6a3a, 14, 8); } }
       for (const [id, o] of W.obras) if (!vCajas.has(id)) { const g = new T.Group(); mundo.add(g); const m = new T.MeshStandardMaterial({color: MATS[o.mat].color, roughness: .8}); for (const c of o.cajas) { const q = malla(cubo, m, (c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2, (c.z0 + c.z1) / 2, c.x1 - c.x0, c.y1 - c.y0, c.z1 - c.z0, g); const l = new T.LineSegments(new T.EdgesGeometry(cubo), new T.LineBasicMaterial({color: 0x2a1a0a})); q.add(l); } vCajas.set(id, {g, m, o, t: 0}); }
       for (const [id, v] of vCajas) { if (!W.obras.has(id)) { const c = v.o.cajas[0]; chispa((c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2, (c.z0 + c.z1) / 2, MATS[v.o.mat].color, 18, 9); mundo.remove(v.g); vCajas.delete(id); } else { v.t += dt; v.g.position.y = v.t < .15 ? -(.15 - v.t) * 3 : 0; const k = v.o.hp / v.o.max; v.m.color.setHex(MATS[v.o.mat].color).multiplyScalar(.45 + .55 * k); } }
       for (const [id, v] of vItems) if (!W.items.has(id)) { mundo.remove(v); vItems.delete(id); }
@@ -1998,7 +2140,7 @@ async function graficos() {
         if (v.detalle) v.detalle.visible = dv < 75 || p?.carro === i;
         const oculto = J.cabina && p?.vivo && p.carro === i && (CARROS[c.tipo].vuela || CARROS[c.tipo].cerrado); v.g.visible = !oculto;
         const vf = c.vel || 0; v.g.position.set(c.x, c.y, c.z); v.g.rotation.order = "YXZ"; v.g.rotation.y = c.yaw;
-        { const piso = alt(W, c.x, c.z), posa = c.y - piso < .5, s = Math.sin(c.yaw), k = Math.cos(c.yaw), cab = posa ? -Math.atan((alt(W, c.x + s * 1.4, c.z + k * 1.4) - alt(W, c.x - s * 1.4, c.z - k * 1.4)) / 2.8) : 0, lad = posa && !CARROS[c.tipo].moto ? Math.atan((alt(W, c.x + k, c.z - s) - alt(W, c.x - k, c.z + s)) / 2) : 0; v.g.rotation.x += (cab - v.g.rotation.x) * Math.min(1, dt * 10); v.g.rotation.z += (lad - v.g.rotation.z) * Math.min(1, dt * 10); } v.rodado += vf * dt / .44; v.gira += ((c.giro || 0) * .45 - v.gira) * Math.min(1, dt * 9);
+        { const piso = alt(W, c.x, c.z), posa = c.y - piso < .5, s = Math.sin(c.yaw), k = Math.cos(c.yaw), cab = posa ? -Math.atan((alt(W, c.x + s * 1.4, c.z + k * 1.4) - alt(W, c.x - s * 1.4, c.z - k * 1.4)) / 2.8) : 0, lad = posa && !CARROS[c.tipo].moto ? Math.atan((alt(W, c.x + k, c.z - s) - alt(W, c.x - k, c.z + s)) / 2) : 0; v.g.rotation.x += (cab - v.g.rotation.x) * Math.min(1, dt * 10); v.g.rotation.z += (lad - v.g.rotation.z) * Math.min(1, dt * 10); if (c.giroT) { v.g.rotation.x = Math.atan2(Math.sin(c.giroT * .8), Math.cos(c.giroT * .8)); v.g.rotation.z = Math.atan2(Math.sin(c.giroT), Math.cos(c.giroT)); } } v.rodado += vf * dt / .44; v.gira += ((c.giro || 0) * .45 - v.gira) * Math.min(1, dt * 9);
         v.ruedas.forEach((q, k) => { q.rotation.x = v.rodado; if (k < 2 && !v.moto) q.parent.rotation.y = v.gira; });
         if (v.anima) v.anima(dt, c, {manos: !!(J.cabina && p?.carro === i && p.asiento === 0), fumando: p?.vape < 1.2, reloj});
         if (v.moto) { v.banco = (v.banco || 0) + (-(c.giro || 0) * Math.min(1, Math.abs(vf) / 14) * .48 - (v.banco || 0)) * Math.min(1, dt * 7); c.banco = v.banco; } v.carroceria.rotation.z = v.moto ? v.banco : (c.giro || 0) * Math.min(1, Math.abs(vf) / 18) * .05; v.carroceria.position.y = Math.abs(vf) > 2 ? Math.sin(reloj * 31 + i) * .012 : 0;
@@ -2093,7 +2235,7 @@ async function graficos() {
       const s = br ? tormenta(P.semilla, P.t) : null; muro.visible = !!s; if (s) { muro.position.x = s.x; muro.position.z = s.z; muro.scale.set(Math.max(.5, s.r), 1, Math.max(.5, s.r)); muro.material.opacity = (s.r > 180 ? .1 : .26) + .04 * Math.sin(reloj * 2); }
       while (vProy.length < J.proy.length) { const g = new T.Group(); escena.add(g); vProy.push(g); }
       vProy.forEach((g, i) => { const b = J.proy[i]; g.visible = !!b; if (!b) return; if (g.userData.w !== b.w) { g.clear(); g.userData.w = b.w; if (ARMAS[b.w].cohete) { g.scale.setScalar(b.w === "misil" ? 1.5 : 1); const c = malla(cil, mat(0xd6dce0), 0, 0, 0, .14, .8, .14, g); c.rotation.x = Math.PI / 2; malla(cono, mat(0xd6322e), 0, 0, .55, .15, .3, .15, g).rotation.x = Math.PI / 2; } else malla(esfera, mat(b.w === "impulso" ? 0x7fe0ff : 0x4a7a3a, b.w === "impulso" ? 0x1880b0 : 0), 0, 0, 0, .18, .2, .18, g); } g.position.set(b.x, b.y, b.z); if (ARMAS[b.w].cohete) { g.lookAt(b.x + b.vx, b.y + b.vy, b.z + b.vz); chispa(b.x, b.y, b.z, 0xffa030, 1, 1.5); } else g.rotation.x += dt * 12; });
-      nucleares(dt);
+      nucleares(dt); dibujarTornado(dt, activa ? p : null); arbolesVolando(dt);
       for (const a of hechos.splice(0)) {
         if (a.t === "hongo") { const h = hongo(a.x, a.z); escena.add(h.g); hongos.push(h); temblor = 1.4; continue; }
         if (a.t === "bengalas") { const c = W.carros?.[a.i]; if (c) for (let k = 0; k < 14; k++) { const lado = k % 2 ? 1 : -1, s = Math.sin(c.yaw), q = Math.cos(c.yaw), m = malla(esfera, new T.MeshBasicMaterial({color: k % 3 ? 0xfff2b0 : 0xff8a30, fog: false}), c.x - s * 3, c.y + .4, c.z - q * 3, .2, .2, .2); m.castShadow = false; const v = 5 + k % 7; efectos.push({m, t: 1.1 + Math.random() * .7, v: [q * lado * v + (c.vx || 0) * .25 - s * 6, 3 + Math.random() * 5, -s * lado * v + (c.vz || 0) * .25 - q * 6], estela: true}); } continue; }
@@ -2540,6 +2682,22 @@ if (prueba) {
     ok("el bache sacude y frena (" + golpes + " golpe, " + vmax.toFixed(1) + " -> " + despues.toFixed(1) + " m/s)", p.carro === d.i && golpes >= 1 && despues > 0 && despues < vmax);
     const rr = dado(9); let iguales = 0; for (let k = 0; k < 80; k++) { const o = [rr() * 400 - 200, .5 + rr() * 30, rr() * 400 - 200], an = rr() * 6.28, e = (rr() - .6) * .5, dir = [Math.cos(e) * Math.sin(an), Math.sin(e), Math.cos(e) * Math.cos(an)], m = rayoMundo(W, o, dir, 300); let mejor = 300; for (const c of W.cajas) { if (c.quitada) continue; const q = rayoCaja(o, dir, c, mejor); if (q !== null && q < mejor) mejor = q; } if (m.caja ? Math.abs(m.dist - mejor) < 1e-6 : mejor >= m.dist - 1e-6) iguales++; }
     ok("los disparos largos chocan igual que antes (" + iguales + "/80)", iguales === 80); }
+  { const avisos = []; const X = crearJuego("t1", () => {}, a => avisos.push(a.t === "tornado" ? "t" + a.n : a.t)); unirse(X, "c", 1); iniciar(X); X.partida.semilla = 4; X.clave = -1; preparar(X); X.tornadoPrueba = true; const W = X.W, p = yoDe(X); W.items.clear();
+    Object.assign(p, {aire: "", vivo: true, suelo: true, vida: 500, escudo: 0}); X.inv = [null, null, null, null, null];
+    const en = t => { X.partida.t = t; return tornado(X); };
+    ok("el tornado llega a los 2 minutos y dura " + TORNADO.dura + " s", Math.abs(en(1).falta - 119) < .01 && en(125).falta === 0 && en(TORNADO.espera + TORNADO.dura + 1) === null);
+    for (const s of [1, 70, 95, 112, 121]) { X.partida.t = s; avisosTornado(X); } ok("avisa con cuenta regresiva (" + avisos.filter(a => a[0] === "t").join(" ") + ")", ["t0", "t1", "t2", "t3", "t4"].every(a => avisos.includes(a)));
+    const tw = en(140), piso = (x, z) => alt(W, x, z); for (const q of [...W.cajas]) if (q.x1 > tw.x - 50 && q.x0 < tw.x + 50 && q.z1 > tw.z - 50 && q.z0 < tw.z + 50) quitarCaja(W, q);
+    const ca = {x0: tw.x + .6, x1: tw.x + 1.4, y0: 0, y1: 6, z0: tw.z - .4, z1: tw.z + .4, prop: "pz"}; W.cajas.push(ca); indexar(W, ca); W.props.set("pz", {id: "pz", t: "arbol", x: tw.x + 1, y: 0, z: tw.z, hp: 100, max: 100, caja: ca});
+    const d = W.carros.find(o => o.tipo === "deportivo"), k = W.carros.find(o => o.tipo === "tanque"), a = W.carros.find(o => o.tipo === "avion"); for (const o of W.carros) if (![d, k, a].includes(o)) o.quitado = true;
+    Object.assign(d, {x: tw.x + 2, z: tw.z + 2, y: piso(tw.x + 2, tw.z + 2), yaw: 0}); Object.assign(k, {x: tw.x - 2, z: tw.z + 1, y: piso(tw.x - 2, tw.z + 1), yaw: 0}); Object.assign(a, {x: tw.x + 1, z: tw.z - 4, y: piso(tw.x + 1, tw.z - 4), yaw: 0}); Object.assign(p, {x: tw.x - 1, z: tw.z - 1, y: piso(tw.x - 1, tw.z - 1)});
+    const k0 = [k.x, k.z]; let alto = {p: 0, d: 0, a: 0}, cayo = false, arbol = false;
+    for (let i = 0; i < 16 * 30 && X.partida.fase === "juego"; i++) { paso(X, nada, 1 / 30); if (!W.props.has("pz")) arbol = true; alto.p = Math.max(alto.p, p.y - piso(p.x, p.z)); alto.d = Math.max(alto.d, d.y - piso(d.x, d.z)); alto.a = Math.max(alto.a, a.y - piso(a.x, a.z)); if (alto.p > 8 && !p.remolino && p.suelo) cayo = true; if (cayo && !d.remolino && !d.cae && !a.remolino && !a.cae) break; }
+    ok("arranca los arboles", arbol && avisos.includes("arranca"));
+    ok("levanta al jugador " + alto.p.toFixed(0) + " m y lo deja caer (vida " + Math.round(p.vida) + ")", alto.p > 8 && cayo && p.vida < 500);
+    ok("levanta carros (" + alto.d.toFixed(0) + " m) y aviones (" + alto.a.toFixed(0) + " m) y los deja caer", alto.d > 6 && alto.a > 6 && !d.remolino && !d.cae && !a.remolino && !a.cae);
+    ok("al tanque no lo mueve", !k.remolino && !k.cae && Math.hypot(k.x - k0[0], k.z - k0[1]) < .01);
+    X.tornadoPrueba = false; ok("en las otras pruebas no aparece", tornado(X) === null); }
   document.title = "PRUEBA " + res.join(" | ");
 }
 try { vista = await graficos(); }
@@ -2614,6 +2772,7 @@ if (prueba) {
     if (ver === "coasters") { const l = J.W.carros.filter(c => c.tipo === "coaster"); for (let i = 0; i < 2; i++) Object.assign(l[i], {x: i ? 5.4 : -.6, y: 0, z: -40 - i * 1.5, yaw: i ? -.5 : .55}); Object.assign(yoDe(J), {x: 14, z: -6}); rival.x = 500; for (let i = 0; i < 3; i++) vista?.dibujar(.02); vista?.retrato(1.6, 2.7, -27.5, 2.2, 1.7, -40.5); }
     if (ver === "costado") { const c = J.W.carros.find(c => c.tipo === "coaster"); Object.assign(c, {x: 1.3, y: 0, z: -40, yaw: .12}); Object.assign(yoDe(J), {x: 14, z: -6}); rival.x = 500; for (let i = 0; i < 3; i++) vista?.dibujar(.02); vista?.retrato(10.5, 2.9, -34.5, 1.3, 1.6, -40.2); }
     if (ver === "cabina") { const c = J.W.carros.find(c => c.tipo === "coaster"); Object.assign(c, {x: 1.3, y: 0, z: -60, yaw: 0, vel: 12, marcha: 3, cambio: 3}); Object.assign(yoDe(J), {carro: c.i, asiento: 0, aire: "", yaw: -.12, pitch: -.3, conCig: true, vape: 9}); sentar(yoDe(J), c); J.cabina = true; rival.x = 500; for (let i = 0; i < 25; i++) { c.cambio = 3; vista?.dibujar(.05); } pantallas(); }
+    if (ver === "tornado" || ver === "tornadocerca") { J.tornadoPrueba = true; J.partida.t = TORNADO.espera + 25; const tw = tornado(J), lejos = ver === "tornado" ? 1 : .45; Object.assign(yoDe(J), {x: tw.x + 75 * lejos, z: tw.z + 45 * lejos, aire: ""}); yoDe(J).y = alt(J.W, yoDe(J).x, yoDe(J).z); Object.assign(yoDe(J), {yaw: Math.atan2(-75, -45), pitch: ver === "tornado" ? .15 : .3}); rival.x = 500; for (let i = 0; i < 30; i++) vista?.dibujar(.05); pantallas(); }
     if (ver === "calle") { const b = J.W.baches.find(q => Math.abs(q.z) < 3 && q.x > 40 && q.x < 120) || J.W.baches[0]; Object.assign(yoDe(J), {x: b.x - 30, z: b.z + 1}); rival.x = 500; for (let i = 0; i < 4; i++) vista?.dibujar(.02); vista?.retrato(b.x - 7, 1.5, b.z + 1.8, b.x + 6, .2, b.z - .4); }
     if (ver === "gente") { Object.assign(rival, {x: 3.5, y: 0, z: -40, yaw: Math.PI * .82, arma: "fusil", rz: 3}); Object.assign(yoDe(J), {x: 3, z: -22}); for (let i = 0; i < 4; i++) vista?.dibujar(.02); vista?.retrato(4.6, 1.5, -37.9, 3.4, 1.2, -40); }
     if (ver === "cara") { Object.assign(rival, {x: 3.5, y: 0, z: -40, yaw: Math.PI * .9, arma: "pistola", rz: 2}); Object.assign(yoDe(J), {x: 3, z: -22}); for (let i = 0; i < 4; i++) vista?.dibujar(.02); vista?.retrato(3.75, 1.7, -40.75, 3.5, 1.66, -40); }
