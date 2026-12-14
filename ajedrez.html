@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ajedrez</title>
+<style>
+  body{margin:0;background:radial-gradient(circle at 50% 20%,#3b2c22,#110b07 75%);color:#fff;font-family:system-ui,sans-serif;text-align:center;min-height:100vh}
+  h1{margin:8px;font-size:22px;letter-spacing:6px;color:#ffd35a}
+  #juego{display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:12px;padding:0 6px}
+  canvas{width:min(94vw,560px);touch-action:none;cursor:pointer;border-radius:8px;box-shadow:0 14px 24px #000a}
+  #lado{width:min(94vw,230px);text-align:left}
+  #lado h2{font-size:13px;letter-spacing:2px;color:#ffd35a;margin:6px 0}
+  #jugadas{background:#0006;border-radius:10px;padding:8px;height:min(40vh,360px);overflow-y:auto;font:13px/1.6 ui-monospace,Consolas,monospace}
+  #jugadas b{color:#9a8a78;font-weight:400;display:inline-block;width:30px}
+  #jugadas span{display:inline-block;width:76px}
+  #jug{display:flex;flex-direction:column;gap:4px;align-items:center}
+  #jug div{background:#0006;border-radius:20px;padding:5px 14px;font-size:14px;min-width:260px}
+  #jug div.turno{background:#ffd35a;color:#222;font-weight:700}
+  #jug small{opacity:.75;margin-left:6px;letter-spacing:-1px;font-size:15px}
+  #info{min-height:22px;font-weight:700;margin:6px}
+  .btn{font-size:14px;font-weight:700;padding:9px 15px;margin:4px;border:0;border-radius:20px;background:#fff;color:#3a2410;cursor:pointer;box-shadow:0 4px 0 #0006}
+  .btn.pieza{font-size:30px;padding:2px 14px;font-family:"Segoe UI Symbol","Noto Sans Symbols 2","DejaVu Sans",serif}
+  #mesas{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:6px}
+  #mesas button{font-size:12px;border:2px solid #fff4;border-radius:14px;background:#0006;color:#fff;padding:5px 10px;cursor:pointer}
+  #mesas button.activa{background:#fff;color:#222;border-color:#ffd35a;font-weight:700}
+</style>
+</head>
+<body>
+<h1>AJEDREZ</h1>
+<div id="mesas"></div>
+<div id="jug"></div>
+<div id="info">Conectando...</div>
+<div id="acciones"></div>
+<div id="juego">
+  <canvas id="c" width="560" height="560"></canvas>
+  <div id="lado"><h2>JUGADAS</h2><div id="jugadas"></div></div>
+</div>
+<p style="font-size:12px;opacity:.7">Reglas oficiales: enroque, captura al paso, coronación, jaque mate, rey ahogado, triple repetición, 50 movimientos y material insuficiente.</p>
+<script>
+// ------------------------------------------------------------ reglas
+// Tablero: 64 casillas, 0 = a8 ... 63 = h1. Mayúsculas = blancas, minúsculas = negras, "." = vacía.
+const INICIO = "rnbqkbnrpppppppp" + ".".repeat(32) + "PPPPPPPPRNBQKBNR";
+const N8 = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
+const K8 = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+const DIAG = [[-1, -1], [-1, 1], [1, -1], [1, 1]], RECT = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+const LETRA = {n: "C", b: "A", r: "T", q: "D", k: "R"};
+const GLIFO = {k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟"};
+const color = p => p === "." ? "" : p < "a" ? "w" : "b";
+const de = (s, x) => s === "w" ? x.toUpperCase() : x;
+const otro = s => s === "w" ? "b" : "w";
+const dentro = (r, c) => r >= 0 && r < 8 && c >= 0 && c < 8;
+const casilla = a => "abcdefgh"[a & 7] + (8 - (a >> 3));
+
+function atacada(b, i, s) {                            // ¿la casilla i la ataca el bando s?
+  const r = i >> 3, c = i & 7, pr = s === "w" ? r + 1 : r - 1, P = de(s, "p");
+  for (const dc of [-1, 1]) if (dentro(pr, c + dc) && b[pr * 8 + c + dc] === P) return true;
+  const Nn = de(s, "n"), Kk = de(s, "k");
+  for (const [dr, dc] of N8) if (dentro(r + dr, c + dc) && b[(r + dr) * 8 + c + dc] === Nn) return true;
+  for (const [dr, dc] of K8) if (dentro(r + dr, c + dc) && b[(r + dr) * 8 + c + dc] === Kk) return true;
+  const Q = de(s, "q");
+  for (const [dirs, X] of [[DIAG, de(s, "b")], [RECT, de(s, "r")]]) for (const [dr, dc] of dirs) {
+    let rr = r + dr, cc = c + dc;
+    while (dentro(rr, cc)) { const p = b[rr * 8 + cc]; if (p !== ".") { if (p === X || p === Q) return true; break; } rr += dr; cc += dc; }
+  }
+  return false;
+}
+// P = {b: arreglo de 64, t: "w"|"b", e: derechos de enroque "KQkq", ap: casilla de captura al paso o -1}
+function pseudo(P) {
+  const {b, t} = P, ms = [], dir = t === "w" ? -1 : 1, ini = t === "w" ? 6 : 1, ult = t === "w" ? 0 : 7, rival = otro(t);
+  for (let i = 0; i < 64; i++) {
+    const p = b[i]; if (color(p) !== t) continue;
+    const r = i >> 3, c = i & 7, k = p.toLowerCase();
+    const add = (a, x) => ms.push(Object.assign({de: i, a, p: k, come: b[a] !== "." ? b[a].toLowerCase() : ""}, x));
+    if (k === "p") {
+      const prom = a => { if ((a >> 3) === ult) for (const q of "qrbn") add(a, {prom: q}); else add(a, {}); };
+      const f = i + dir * 8;
+      if (dentro(r + dir, c) && b[f] === ".") { prom(f); if (r === ini && b[f + dir * 8] === ".") add(f + dir * 8, {doble: true}); }
+      for (const dc of [-1, 1]) {
+        if (!dentro(r + dir, c + dc)) continue;
+        const a = (r + dir) * 8 + c + dc;
+        if (color(b[a]) === rival) prom(a); else if (a === P.ap) add(a, {alPaso: true, come: "p"});
+      }
+    } else if (k === "n" || k === "k") {
+      for (const [dr, dc] of k === "n" ? N8 : K8) { if (!dentro(r + dr, c + dc)) continue; const a = (r + dr) * 8 + c + dc; if (color(b[a]) !== t) add(a, {}); }
+      const base = t === "w" ? 56 : 0;
+      if (k === "k" && i === base + 4 && !atacada(b, i, rival)) {
+        if (P.e.includes(de(t, "k")) && b[base + 5] === "." && b[base + 6] === "." && b[base + 7] === de(t, "r")
+            && !atacada(b, base + 5, rival) && !atacada(b, base + 6, rival)) add(base + 6, {enroque: "k"});
+        if (P.e.includes(de(t, "q")) && b[base + 3] === "." && b[base + 2] === "." && b[base + 1] === "." && b[base] === de(t, "r")
+            && !atacada(b, base + 3, rival) && !atacada(b, base + 2, rival)) add(base + 2, {enroque: "q"});
+      }
+    } else {
+      for (const [dr, dc] of k === "b" ? DIAG : k === "r" ? RECT : K8) {
+        let rr = r + dr, cc = c + dc;
+        while (dentro(rr, cc)) {
+          const a = rr * 8 + cc;
+          if (b[a] === ".") add(a, {}); else { if (color(b[a]) === rival) add(a, {}); break; }
+          rr += dr; cc += dc;
+        }
+      }
+    }
+  }
+  return ms;
+}
+const QUITA = {60: /[KQ]/g, 4: /[kq]/g, 63: /K/g, 56: /Q/g, 7: /k/g, 0: /q/g};
+function hacer(P, m) {
+  const b = P.b.slice(), t = P.t; let e = P.e;
+  const pieza = b[m.de]; b[m.de] = "."; b[m.a] = m.prom ? de(t, m.prom) : pieza;
+  if (m.alPaso) b[m.a + (t === "w" ? 8 : -8)] = ".";
+  if (m.enroque) { const base = t === "w" ? 56 : 0; if (m.enroque === "k") { b[base + 5] = b[base + 7]; b[base + 7] = "."; } else { b[base + 3] = b[base]; b[base] = "."; } }
+  for (const s of [m.de, m.a]) if (QUITA[s]) e = e.replace(QUITA[s], "");
+  return {b, t: otro(t), e, ap: m.doble ? (m.de + m.a) / 2 : -1};
+}
+const enJaque = P => atacada(P.b, P.b.indexOf(de(P.t, "k")), otro(P.t));
+function legales(P) {
+  return pseudo(P).filter(m => { const n = hacer(P, m); return !atacada(n.b, n.b.indexOf(de(P.t, "k")), n.t); });
+}
+function san(P, m, todos) {
+  let s;
+  if (m.enroque) s = m.enroque === "k" ? "O-O" : "O-O-O";
+  else if (m.p === "p") s = (m.come ? "abcdefgh"[m.de & 7] + "x" : "") + casilla(m.a) + (m.prom ? "=" + LETRA[m.prom] : "");
+  else {
+    const otros = todos.filter(o => o.p === m.p && o.a === m.a && o.de !== m.de);
+    let d = "";
+    if (otros.length) d = !otros.some(o => (o.de & 7) === (m.de & 7)) ? "abcdefgh"[m.de & 7]
+      : !otros.some(o => (o.de >> 3) === (m.de >> 3)) ? String(8 - (m.de >> 3)) : casilla(m.de);
+    s = LETRA[m.p] + d + (m.come ? "x" : "") + casilla(m.a);
+  }
+  const n = hacer(P, m);
+  return s + (enJaque(n) ? (legales(n).length ? "+" : "#") : "");
+}
+function sinMaterial(b) {                              // ningún bando puede dar mate
+  const resto = [];
+  for (let i = 0; i < 64; i++) { const k = b[i].toLowerCase(); if (k !== "." && k !== "k") resto.push([k, ((i >> 3) + (i & 7)) % 2]); }
+  if (resto.some(([k]) => k === "p" || k === "r" || k === "q")) return false;
+  if (resto.length <= 1) return true;
+  return resto.every(([k]) => k === "b") && resto.every(([, c]) => c === resto[0][1]);
+}
+
+// ------------------------------------------------------------ estado de la mesa
+const MESAS = ["Plaza navideña"], PREFIJO = "ajedrez", ABANDONO = 600000;
+const clave = (b, t, e, ap) => b + t + e + ap;
+const vacio = () => ({t: 0, j: [null, null], b: INICIO, turno: "w", enroque: "KQkq", ap: -1, medio: 0, hist: [clave(INICIO, "w", "KQkq", -1)],
+                      sans: [], ultima: [], fin: false, mensaje: "", tablas: ""});
+const copia = e => JSON.parse(JSON.stringify(e));
+const posicion = e => ({b: [...e.b], t: e.turno, e: e.enroque, ap: e.ap});
+const nombreBando = s => s === "w" ? "blancas" : "negras";
+const quien = (e, s) => e.j[s === "w" ? 0 : 1];
+const humanos = e => e.j.filter(j => j && !j.bot);
+const enCurso = e => !e.fin && e.sans.length > 0 && e.j[0] && e.j[1];
+function nuevo(e, cambiar) { const n = vacio(); n.j = cambiar ? [e.j[1], e.j[0]] : e.j.slice(); return n; }
+function terminar(s, texto) { s.fin = true; s.tablas = ""; s.mensaje = texto; return s; }
+
+function jugar(e, m) {                                 // m = {de, a, prom}; devuelve el nuevo estado o null si es ilegal
+  if (e.fin) return null;
+  const P = posicion(e), todos = legales(P);
+  const x = todos.find(o => o.de === m.de && o.a === m.a && (o.prom || "") === (m.prom || ""));
+  if (!x) return null;
+  const s = copia(e), n = hacer(P, x), l = legales(n), jaque = enJaque(n);
+  s.b = n.b.join(""); s.turno = n.t; s.enroque = n.e; s.ap = l.some(o => o.alPaso) ? n.ap : -1;
+  s.medio = x.p === "p" || x.come ? 0 : e.medio + 1;
+  s.sans = e.sans.concat(san(P, x, todos)); s.ultima = [x.de, x.a]; s.tablas = ""; s.mensaje = "";
+  const k = clave(s.b, s.turno, s.enroque, s.ap);
+  s.hist = (s.medio ? e.hist : []).concat(k);
+  const gana = otro(n.t), g = quien(e, gana);
+  if (!l.length) return terminar(s, jaque ? "¡Jaque mate! Ganan las " + nombreBando(gana) + (g ? " (" + g.nombre + ")" : "") : "Tablas: rey ahogado");
+  if (s.hist.filter(h => h === k).length >= 3) return terminar(s, "Tablas por triple repetición");
+  if (s.medio >= 100) return terminar(s, "Tablas por la regla de los 50 movimientos");
+  if (sinMaterial(n.b)) return terminar(s, "Tablas por material insuficiente");
+  if (jaque) s.mensaje = "¡Jaque!";
+  return s;
+}
+function salir(e, id) {
+  const k = e.j.findIndex(j => j && j.id === id);
+  if (k < 0) return e;
+  const nombre = e.j[k].nombre;
+  if (enCurso(e)) terminar(e, nombre + " se levantó: ganan las " + nombreBando(k ? "w" : "b"));
+  else e.mensaje = nombre + " se levantó";
+  e.j[k] = null;
+  return humanos(e).length ? e : vacio();
+}
+
+// ------------------------------------------------------------ la PC
+const MAT = {p: 100, n: 320, b: 330, r: 500, q: 900, k: 0};
+function evalua(b) {                                   // a favor de las blancas
+  let v = 0, mat = 0;
+  for (let i = 0; i < 64; i++) { const k = b[i].toLowerCase(); if (k !== "." && k !== "p" && k !== "k") mat += MAT[k]; }
+  const final = mat < 2600;
+  for (let i = 0; i < 64; i++) {
+    const p = b[i]; if (p === ".") continue;
+    const w = p < "a", k = p.toLowerCase(), r = i >> 3, c = i & 7, av = w ? 7 - r : r;
+    const cen = 3.5 - Math.max(Math.abs(3.5 - c), Math.abs(3.5 - r));
+    let s = MAT[k];
+    if (k === "p") s += av * av * (final ? 4 : 2) + (c === 3 || c === 4 ? av * 4 : 0);
+    else if (k === "n") s += cen * 12 - (av === 0 ? 10 : 0);
+    else if (k === "b") s += cen * 6 - (av === 0 ? 8 : 0);
+    else if (k === "r") s += av === 6 ? 20 : 0;
+    else if (k === "q") s += cen * 3;
+    else s += final ? cen * 12 : (av === 0 ? 12 : -20) - cen * 6;
+    v += w ? s : -s;
+  }
+  return v;
+}
+function pensar(e, limite = 1400) {
+  const fin = performance.now() + limite, raiz = posicion(e);
+  const valorM = m => (m.come ? MAT[m.come] * 10 - MAT[m.p] / 10 + 1000 : 0) + (m.prom ? MAT[m.prom] : 0);
+  const ordenar = ms => ms.sort((a, b) => valorM(b) - valorM(a));
+  let nodos = 0;
+  function quies(P, a, bt, d) {
+    if (++nodos % 2048 === 0 && performance.now() > fin) throw 0;
+    const est = (P.t === "w" ? 1 : -1) * evalua(P.b);
+    if (est >= bt) return est; if (est > a) a = est;
+    if (d > 5) return a;
+    const rey = de(P.t, "k");
+    for (const m of ordenar(pseudo(P).filter(m => m.come || m.prom === "q"))) {
+      const n = hacer(P, m); if (atacada(n.b, n.b.indexOf(rey), n.t)) continue;
+      const v = -quies(n, -bt, -a, d + 1);
+      if (v >= bt) return v; if (v > a) a = v;
+    }
+    return a;
+  }
+  function buscar(P, prof, a, bt, ply) {
+    if (prof <= 0) return quies(P, a, bt, 0);
+    if (++nodos % 2048 === 0 && performance.now() > fin) throw 0;
+    const ms = ordenar(legales(P));
+    if (!ms.length) return enJaque(P) ? -100000 + ply : 0;
+    for (const m of ms) {
+      const v = -buscar(hacer(P, m), prof - 1, -bt, -a, ply + 1);
+      if (v >= bt) return v; if (v > a) a = v;
+    }
+    return a;
+  }
+  let ms = ordenar(legales(raiz)), mejor = ms[0];
+  for (let prof = 1; prof <= 6; prof++) {
+    try {
+      let a = -Infinity, elegido = null;
+      const notas = [];
+      for (const m of ms) {
+        const v = -buscar(hacer(raiz, m), prof - 1, -Infinity, -a + 15, 1) + Math.random() * 12;
+        notas.push([v, m]); if (v > a) { a = v; elegido = m; }
+      }
+      mejor = elegido; ms = notas.sort((x, y) => y[0] - x[0]).map(x => x[1]);
+      if (a > 90000) break;
+    } catch { break; }
+  }
+  return mejor;
+}
+
+// ------------------------------------------------------------ conexión y pantalla
+const casa = location.hash.slice(1) || PREFIJO + "1";
+let mesa = casa, E = null, enLinea = false, sel = -1, coronar = null, pensando = false;
+const yo = {id: Math.random().toString(36).slice(2, 9), nombre: "Tú"}, locales = {};
+const $ = id => document.getElementById(id), g = $("c").getContext("2d");
+function leer(v) { try { const e = JSON.parse(v); return e && typeof e.b === "string" && e.b.length === 64 && Array.isArray(e.j) ? e : vacio(); } catch { return vacio(); } }
+const traer = m => enLinea ? leer(WA.state.loadVariable(m)) : (locales[m] || vacio());
+const abandonada = e => humanos(e).length > 0 && Date.now() - (e.t || 0) > ABANDONO;
+function guardar(e, m = mesa) {
+  e.t = Date.now(); locales[m] = e;
+  if (enLinea) WA.state.saveVariable(m, JSON.stringify(e)).catch(console.error);
+  if (m === mesa) poner(e);
+}
+function poner(e) { if (!E || e.b !== E.b || e.fin !== E.fin) { sel = -1; coronar = null; } E = e; panel(); dibujar(); }
+function ver(m) { mesa = m; poner(traer(m)); }
+const miBando = () => E.j[0]?.id === yo.id ? "w" : E.j[1]?.id === yo.id ? "b" : "";
+const miTurno = () => !E.fin && E.j[0] && E.j[1] && mesa === casa && miBando() === E.turno && !quien(E, E.turno).bot;
+const el = (tag, props, padre) => { const n = Object.assign(document.createElement(tag), props); padre.appendChild(n); return n; };
+const boton = (t, f, clase = "") => el("button", {className: "btn " + clase, textContent: t, onclick: f}, $("acciones"));
+function comidas(b, s) {                               // piezas que perdió el bando s
+  const quedan = {}; for (const p of b) quedan[p] = (quedan[p] || 0) + 1;
+  return "qrbnp".split("").map(k => GLIFO[k].repeat(Math.max(0, {q: 1, r: 2, b: 2, n: 2, p: 8}[k] - (quedan[de(s, k)] || 0)))).join("");
+}
+function panel() {
+  for (const id of ["mesas", "jug", "acciones"]) $(id).textContent = "";
+  if (MESAS.length > 1) MESAS.forEach((nombre, i) => {
+    const m = PREFIJO + (i + 1), e = m === mesa ? E : traer(m);
+    el("button", {textContent: nombre + (m === casa ? " (tu mesa)" : "") + " · " + (humanos(e).length ? humanos(e).length + " jugando" : "libre"),
+      className: m === mesa ? "activa" : "", onclick: () => ver(m)}, $("mesas"));
+  });
+  const mio = miBando();
+  for (const s of ["w", "b"]) {
+    const j = quien(E, s), d = el("div", {className: s === E.turno && !E.fin && E.j[0] && E.j[1] ? "turno" : ""}, $("jug"));
+    d.textContent = (s === "w" ? "♔ Blancas: " : "♚ Negras: ") + (j ? j.nombre + (j.id === yo.id ? " (tú)" : "") : "libre");
+    el("small", {textContent: comidas(E.b, otro(s))}, d);
+  }
+  const t = quien(E, E.turno);
+  $("info").textContent = E.fin ? E.mensaje : !humanos(E).length ? "La mesa está libre: siéntate con blancas o negras"
+    : !E.j[0] || !E.j[1] ? (E.mensaje ? E.mensaje + ". " : "") + "Esperando rival..."
+    : (E.mensaje ? E.mensaje + " " : "") + (E.tablas ? "Las " + nombreBando(E.tablas) + " ofrecen tablas. " : "")
+      + (t.id === yo.id ? "¡Tu turno!" : t.bot ? "La PC está pensando..." : "Turno de " + t.nombre + " (" + nombreBando(E.turno) + ")");
+  if (coronar) {
+    el("div", {textContent: "Elige la pieza para coronar:", style: "font-size:13px"}, $("acciones"));
+    for (const k of "qrbn") boton(GLIFO[k], () => { const m = {...coronar, prom: k}; coronar = null; mover(m); }, "pieza");
+    boton("Cancelar", () => { coronar = null; panel(); });
+  } else if (!mio) {
+    if (mesa === casa && !E.j.some(j => j && j.bot)) for (const [k, s] of [[0, "w"], [1, "b"]]) if (!E.j[k])
+      boton("Jugar con " + nombreBando(s), () => { const n = copia(E); n.j[k] = {...yo}; n.mensaje = ""; guardar(n); });
+    if (abandonada(E)) boton("Liberar mesa abandonada", () => guardar(vacio()));
+    if (humanos(E).length) el("div", {textContent: "Estás de espectador en esta mesa", style: "font-size:13px;opacity:.8"}, $("acciones"));
+  } else {
+    const rival = quien(E, otro(mio)), conPC = rival && rival.bot;
+    if (!rival) boton("Jugar contra la PC", () => { const n = nuevo(E); n.j[mio === "w" ? 1 : 0] = {id: "pc", nombre: "PC", bot: true}; guardar(n); });
+    if (E.fin && rival) boton("Revancha (cambiando colores)", () => guardar(nuevo(E, true)));
+    if (!E.fin && rival && (conPC || !E.sans.length)) boton(E.sans.length ? "Reiniciar partida" : "Cambiar de color", () => guardar(nuevo(E, !E.sans.length)));
+    if (enCurso(E)) {
+      if (E.tablas && E.tablas !== mio) {
+        boton("Aceptar tablas", () => guardar(terminar(copia(E), "Tablas de común acuerdo")));
+        boton("Rechazar tablas", () => { const n = copia(E); n.tablas = ""; n.mensaje = "Tablas rechazadas."; guardar(n); });
+      } else if (!E.tablas) boton("Ofrecer tablas", () => { const n = copia(E); n.tablas = mio; n.mensaje = ""; guardar(n); });
+      boton("Rendirme", () => { if (confirm("¿Seguro que te rindes?")) guardar(terminar(copia(E), yo.nombre + " se rindió: ganan las " + nombreBando(otro(mio)))); });
+    }
+    boton("Levantarme", () => guardar(salir(copia(E), yo.id)));
+  }
+  const lista = $("jugadas"); lista.textContent = "";
+  for (let k = 0; k < E.sans.length; k += 2) {
+    const fila = el("div", {}, lista);
+    el("b", {textContent: k / 2 + 1 + "."}, fila); el("span", {textContent: E.sans[k]}, fila); el("span", {textContent: E.sans[k + 1] || ""}, fila);
+  }
+  if (E.fin && E.sans.length) el("div", {textContent: E.mensaje.includes("Tablas") ? "½-½" : E.mensaje.includes("blancas") ? "1-0" : "0-1", style: "color:#ffd35a;font-weight:700"}, lista);
+  lista.scrollTop = lista.scrollHeight;
+}
+const CS = 70, girado = () => miBando() === "b";
+const pantalla = i => girado() ? 63 - i : i;
+function dibujar() {
+  const b = E.b, destinos = sel >= 0 ? legales(posicion(E)).filter(m => m.de === sel).map(m => m.a) : [];
+  const rey = enJaque(posicion(E)) ? b.indexOf(de(E.turno, "k")) : -1;
+  for (let i = 0; i < 64; i++) {
+    const v = pantalla(i), x = (v & 7) * CS, y = (v >> 3) * CS, clara = ((i >> 3) + (i & 7)) % 2 === 0;
+    g.fillStyle = clara ? "#f0d9b5" : "#b58863"; g.fillRect(x, y, CS, CS);
+    if (E.ultima.includes(i)) { g.fillStyle = "rgba(255,221,60,.42)"; g.fillRect(x, y, CS, CS); }
+    if (i === sel) { g.fillStyle = "rgba(60,170,255,.5)"; g.fillRect(x, y, CS, CS); }
+    if (i === rey) { const r = g.createRadialGradient(x + 35, y + 35, 4, x + 35, y + 35, 44); r.addColorStop(0, "rgba(255,30,30,.95)"); r.addColorStop(1, "rgba(255,30,30,0)"); g.fillStyle = r; g.fillRect(x, y, CS, CS); }
+    g.fillStyle = clara ? "#b58863" : "#f0d9b5"; g.font = "bold 12px system-ui";
+    if ((v & 7) === 0) { g.textAlign = "left"; g.textBaseline = "top"; g.fillText(String(8 - (i >> 3)), x + 3, y + 3); }
+    if ((v >> 3) === 7) { g.textAlign = "right"; g.textBaseline = "bottom"; g.fillText("abcdefgh"[i & 7], x + CS - 3, y + CS - 2); }
+    const p = b[i];
+    if (p !== ".") {
+      const blanca = p < "a";
+      g.font = "58px 'Segoe UI Symbol','Noto Sans Symbols 2','DejaVu Sans',serif"; g.textAlign = "center"; g.textBaseline = "middle";
+      const t = GLIFO[p.toLowerCase()] + "︎";
+      g.fillStyle = "rgba(0,0,0,.28)"; g.fillText(t, x + 37, y + 40);
+      g.lineWidth = 3; g.strokeStyle = blanca ? "#2a2018" : "#000"; g.strokeText(t, x + 35, y + 37);
+      g.fillStyle = blanca ? "#fffaf0" : "#24201d"; g.fillText(t, x + 35, y + 37);
+      if (!blanca) { g.lineWidth = 1; g.strokeStyle = "rgba(255,255,255,.35)"; g.strokeText(t, x + 35, y + 37); }
+    }
+    if (destinos.includes(i)) {
+      g.fillStyle = "rgba(20,60,20,.38)"; g.beginPath();
+      if (p === "." && !(E.ap === i && b[sel].toLowerCase() === "p")) g.arc(x + 35, y + 35, 11, 0, 7); else { g.arc(x + 35, y + 35, 34, 0, 7); g.arc(x + 35, y + 35, 27, 0, 7, true); }
+      g.fill();
+    }
+  }
+}
+function mover(m) { const n = jugar(E, m); sel = -1; if (n) guardar(n); else dibujar(); }
+$("c").onpointerdown = ev => {
+  if (!E || !miTurno()) return;
+  const r = $("c").getBoundingClientRect();
+  const i = pantalla(Math.floor((ev.clientY - r.top) / r.height * 8) * 8 + Math.floor((ev.clientX - r.left) / r.width * 8));
+  if (sel >= 0) {
+    const ms = legales(posicion(E)).filter(m => m.de === sel && m.a === i);
+    if (ms.length > 1) { coronar = {de: sel, a: i}; sel = -1; panel(); dibujar(); return; }
+    if (ms.length) return mover(ms[0]);
+  }
+  sel = color(E.b[i]) === E.turno ? i : -1; dibujar();
+};
+setInterval(() => {                                    // la PC juega desde la pantalla del primer jugador humano de la mesa
+  if (!E || pensando) return;
+  const e = mesa === casa ? E : traer(casa);
+  if (e.fin || !e.j[0] || !e.j[1] || humanos(e)[0]?.id !== yo.id) return;
+  const pc = e.j.findIndex(j => j.bot); if (pc < 0) return;
+  const bandoPC = pc ? "b" : "w";
+  if (e.tablas && e.tablas !== bandoPC) {
+    const n = copia(e), v = (bandoPC === "w" ? 1 : -1) * evalua(e.b);
+    if (v < -150) terminar(n, "La PC aceptó las tablas"); else { n.tablas = ""; n.mensaje = "La PC rechazó las tablas."; }
+    return guardar(n, casa);
+  }
+  if (e.turno !== bandoPC) return;
+  pensando = true; panel();
+  setTimeout(() => { try { const m = pensar(e), ahora = mesa === casa ? E : traer(casa), n = m && ahora.b === e.b && !ahora.fin && jugar(e, m); if (n) guardar(n, casa); } finally { pensando = false; } }, 30);
+}, 700);
+setInterval(() => { if (E && abandonada(E)) panel(); }, 15000);
+function sinConexion() { if (E) return; poner(vacio()); $("info").textContent = "Sin conexión con WorkAdventure: siéntate y juega contra la PC"; }
+
+// ------------------------------------------------------------ pruebas (?prueba)
+function desdeFEN(f) {
+  const [filas, t, e, ap] = f.split(" "), b = [];
+  for (const ch of filas.replace(/\//g, "")) if (/\d/.test(ch)) b.push(...".".repeat(+ch)); else b.push(ch);
+  return {b, t, e: e === "-" ? "" : e, ap: ap === "-" ? -1 : "abcdefgh".indexOf(ap[0]) + (8 - +ap[1]) * 8};
+}
+function estadoFEN(f, medio = 0) {
+  const P = desdeFEN(f), s = vacio();
+  s.b = P.b.join(""); s.turno = P.t; s.enroque = P.e; s.ap = P.ap; s.medio = medio; s.hist = [clave(s.b, s.turno, s.enroque, s.ap)];
+  s.j = [{id: "A", nombre: "A"}, {id: "B", nombre: "B"}]; return s;
+}
+function perft(P, d) { if (!d) return 1; let n = 0; for (const m of legales(P)) n += perft(hacer(P, m), d - 1); return n; }
+function porSan(e, texto) {
+  const P = posicion(e), todos = legales(P), m = todos.find(o => san(P, o, todos).replace(/[+#]/, "") === texto.replace(/[+#]/, ""));
+  if (!m) throw new Error("jugada ilegal " + texto);
+  return jugar(e, m);
+}
+if (location.search.includes("prueba")) {
+  const res = [], ok = (bien, texto) => res.push((bien ? "ok " : "FALLA ") + texto);
+  try {
+    const casos = [
+      ["rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -", [20, 400, 8902, 197281]],
+      ["r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq -", [48, 2039, 97862]],
+      ["8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - -", [14, 191, 2812, 43238]],
+      ["r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq -", [6, 264, 9467]],
+      ["rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ -", [44, 1486, 62379]]];
+    for (const [f, esperado] of casos) {
+      const P = desdeFEN(f), obtenido = esperado.map((_, d) => perft(P, d + 1));
+      ok(obtenido.join() === esperado.join(), "perft " + f.split(" ")[0].slice(0, 12) + " " + obtenido.join("/"));
+    }
+    let e = vacio(); e.j = [{id: "A", nombre: "Ana"}, {id: "B", nombre: "Beto"}];
+    for (const t of ["f3", "e5", "g4", "Dh4"]) e = porSan(e, t);
+    ok(e.fin && e.sans[3] === "Dh4#" && e.mensaje.includes("negras (Beto)"), "mate del pastor al revés: " + e.sans.join(" ") + " · " + e.mensaje);
+    e = vacio(); e.j = [{id: "A", nombre: "A"}, {id: "B", nombre: "B"}];
+    for (const t of ["Cf3", "Cf6", "Cg1", "Cg8", "Cf3", "Cf6", "Cg1"]) e = porSan(e, t);
+    const casi = e.fin; e = porSan(e, "Cg8");
+    ok(!casi && e.fin && e.mensaje.includes("triple"), "triple repetición");
+    e = porSan(estadoFEN("7k/8/6K1/5Q2/8/8/8/8 w - - 0 1"), "Df7");
+    ok(e.fin && e.mensaje.includes("ahogado"), "rey ahogado");
+    e = porSan(estadoFEN("4k3/1P6/8/8/8/8/8/4K3 w - - 0 1"), "b8=D");
+    ok(e.sans[0] === "b8=D+" && e.b[1] === "Q", "coronación " + e.sans[0]);
+    e = porSan(estadoFEN("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1"), "exd6");
+    ok(e.b[19] === "P" && e.b[27] === "." && e.sans[0] === "exd6", "captura al paso " + e.sans[0]);
+    e = porSan(estadoFEN("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1"), "O-O");
+    e = porSan(e, "O-O-O");
+    ok(e.b[62] === "K" && e.b[61] === "R" && e.b[2] === "k" && e.b[3] === "r" && e.enroque === "", "enroques " + e.sans.join(" "));
+    const atq = legales(desdeFEN("4k3/8/8/8/8/8/4r3/R3K2R w KQ - 0 1")).filter(m => m.enroque);
+    ok(atq.length === 0, "no se enroca en jaque");
+    const pasa = legales(desdeFEN("4k3/8/8/8/8/8/5r2/R3K2R w KQ - 0 1")).filter(m => m.enroque).map(m => m.enroque).join();
+    ok(pasa === "q", "no se enroca cruzando casilla atacada (" + pasa + ")");
+    e = porSan(estadoFEN("4k3/8/8/8/8/8/4P3/R3K3 w Q - 99 60", 99), "Ta2");
+    ok(e.fin && e.mensaje.includes("50"), "regla de 50 movimientos");
+    e = porSan(estadoFEN("4k3/8/8/8/8/8/3n4/4K3 w - - 0 1"), "Rxd2");
+    ok(e.fin && e.mensaje.includes("insuficiente"), "material insuficiente");
+    ok(jugar(vacio(), {de: 52, a: 28}) === null, "rechaza jugada ilegal (e2-e5)");
+    const t0 = performance.now(), m = pensar(estadoFEN("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"), 1500);
+    ok(san(desdeFEN("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"), m, []) === "Td8#", "la PC ve el mate (" + Math.round(performance.now() - t0) + " ms)");
+    const m2 = pensar(estadoFEN("4k3/8/8/3q4/8/8/8/3QK3 w - - 0 1"), 1500);
+    ok(m2.a === 27, "la PC come la dama colgada");
+    e = vacio(); e.j = [{id: "pc", nombre: "PC", bot: true}, {id: "pc2", nombre: "PC2", bot: true}];
+    let jug = 0;
+    while (!e.fin && jug < 60) { e = jugar(e, pensar(e, 120)); jug++; }
+    ok(jug === 60 || e.fin, "PC contra PC: " + jug + " jugadas sin errores");
+  } catch (err) { res.push("FALLA excepción " + err.message); }
+  console.log(res.join("\n"));
+  document.title = (res.some(r => r.startsWith("FALLA")) ? "PRUEBA FALLA " : "PRUEBA OK ") + res.length + " | " + res.join(" | ");
+  const e = vacio(); e.j = [{...yo}, {id: "pc", nombre: "PC", bot: true}]; poner(e);
+  if (location.hash === "#negras") { const n = vacio(); n.j = [{id: "pc", nombre: "PC", bot: true}, {...yo}]; poner(porSan(porSan(porSan(n, "e4"), "e5"), "Dh5")); }
+} else {
+  let origen = "https://play.workadventu.re";
+  try { if (document.referrer) origen = new URL(document.referrer).origin; } catch {}
+  const s = document.createElement("script");
+  s.src = origen + "/iframe_api.js"; s.onerror = sinConexion;
+  s.onload = () => WA.onInit().then(() => {
+    if (WA.player.playerId !== undefined) yo.id = "j" + WA.player.playerId;
+    yo.nombre = WA.player.name || "Jugador"; enLinea = true; poner(traer(mesa));
+    MESAS.forEach((_, i) => WA.state.onVariableChange(PREFIJO + (i + 1)).subscribe(v => { if (PREFIJO + (i + 1) === mesa) poner(leer(v)); else panel(); }));
+  });
+  document.head.appendChild(s); setTimeout(sinConexion, 5000);
+}
+</script>
+</body>
+</html>
